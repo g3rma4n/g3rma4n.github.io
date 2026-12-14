@@ -47,7 +47,7 @@ header p{color:#d6e4f7;margin:10px 0 0;max-width:60ch}
 <div class="wrap">
  <div>
   <h1>Resumen de pagos y descuentos</h1>
-  <p>Arrastra las planillas exportadas del sistema (Pagos y/o Reporte de uso de Descuento). Puedes cargar varias a la vez, de distintos días o sucursales: se juntan, se eliminan duplicados y se arma el resumen. Los pagos de equipos Rpay no se suman, porque ya quedan registrados en otros equipos. Los archivos no salen de tu equipo.</p>
+  <p>Arrastra las planillas exportadas del sistema (Pagos y/o Reporte de uso de Descuento). Puedes cargar varias a la vez, de distintos días o sucursales: se juntan, se eliminan duplicados y se arma el resumen. Solo se suman los pagos con estado «Pago Exitoso», y no se suman los de equipos Rpay porque ya quedan registrados en otros equipos. Los archivos no salen de tu equipo.</p>
  </div>
  <div>
   <div id="drop">
@@ -184,6 +184,7 @@ const tarjN=t=>{t=cl(t).toLowerCase();if(!t)return'';if(/cred/.test(t))return'Cr
 
 let PAG=new Map(), DES=new Map(), FILES=[], last=null;
 const EXCL=p=>/rpay/i.test(p.dev+' '+p.op);
+const OK=p=>!p.estado||/exitoso/i.test(p.estado);
 
 function readFile(f){return f.arrayBuffer().then(buf=>{
  const wb=XLSX.read(buf,{type:'array',cellDates:false});
@@ -232,9 +233,11 @@ function render(){
  ['bXls','bCopy'].forEach(b=>$(b).classList.toggle('hide',!has));
  if(!has){$('msg').textContent='Sin datos cargados.';return}
  const fs=$('fSuc').value,fd=$('fDev').value,de=$('fDe').value,ha=$('fHa').value;
- const X=[...PAG.values()].filter(EXCL).filter(p=>(!fs||p.suc===fs)&&(!de||ymd(p.f)>=de)&&(!ha||ymd(p.f)<=ha));
- const P=[...PAG.values()].filter(p=>!EXCL(p)).filter(p=>(!fs||p.suc===fs)&&(!fd||p.dev===fd)&&(!de||ymd(p.f)>=de)&&(!ha||ymd(p.f)<=ha));
- $('msg').textContent=num(P.length)+' pagos en el filtro · '+num(PAG.size)+' cargados'+(DES.size?' · '+num(DES.size)+' tickets de descuento':'')+(X.length?' · '+num(X.length)+' pagos Rpay excluidos ('+clp(sum(X,p=>p.monto))+', ya contados en otros equipos)':'');
+ const inF=p=>(!fs||p.suc===fs)&&(!de||ymd(p.f)>=de)&&(!ha||ymd(p.f)<=ha);
+ const X=[...PAG.values()].filter(p=>EXCL(p)&&OK(p)&&inF(p));
+ const NOK=[...PAG.values()].filter(p=>!EXCL(p)&&!OK(p)&&inF(p)&&(!fd||p.dev===fd));
+ const P=[...PAG.values()].filter(p=>!EXCL(p)&&OK(p)&&inF(p)&&(!fd||p.dev===fd));
+ $('msg').textContent=num(P.length)+' pagos en el filtro · '+num(PAG.size)+' cargados'+(DES.size?' · '+num(DES.size)+' tickets de descuento':'')+(NOK.length?' · '+num(NOK.length)+' no exitosos excluidos':'')+(X.length?' · '+num(X.length)+' pagos Rpay excluidos ('+clp(sum(X,p=>p.monto))+', ya contados en otros equipos)':'');
  const tot=sum(P,p=>p.monto),con=P.filter(p=>p.monto>0),cero=P.length-con.length;
  const lib=P.filter(p=>/liberad/i.test(p.cobro+' '+p.descr));
  const dias=[...grp(P,p=>ymd(p.f)).entries()].filter(e=>e[0]).sort();
@@ -290,7 +293,7 @@ function render(){
  A.push({t:'Cobro sin folio (sin boleta)',d:'Pagos con monto mayor a $0 que no tienen folio.',rows:P.filter(p=>p.monto>0&&!p.folio)});
  A.push({t:'Rechazado por SII',d:'Estado en SII distinto de DOK.',rows:P.filter(p=>p.sii&&p.sii!=='DOK')});
  A.push({t:'Patentes liberadas',d:'Salida sin cobro registrada como liberada.',rows:lib});
- A.push({t:'Pago no exitoso',d:'Estado distinto de «Pago Exitoso».',rows:P.filter(p=>p.estado&&!/exitoso/i.test(p.estado))});
+ A.push({t:'Pagos no exitosos (no se suman)',d:'Estado distinto de «Pago Exitoso». Monto intentado: '+clp(sum(NOK,p=>p.monto))+'. Estados: '+[...grp(NOK,p=>p.estado).entries()].map(([k,a])=>k+' ('+a.length+')').join(', ')+'.',rows:NOK});
  A.push({t:'Otro servicio / medio de pago poco común',d:'Pagos que no son «Pago de Transacción» o con medio distinto de efectivo o tarjeta.',rows:P.filter(p=>(p.serv&&!/transacci/i.test(p.serv))||!/efect|tarj/i.test(p.medio))});
  if(Dl.length){
   const cnt=new Map();for(const d of Du)cnt.set(d.cod,(cnt.get(d.cod)||0)+1);
@@ -308,7 +311,7 @@ function render(){
 
 function toXlsx(){
  const L=last,wb=XLSX.utils.book_new(),add=(n,a)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(a),n);
- add('Resumen',[['Resumen de pagos'],['Filtro',($('fSuc').value||'Todas las sucursales')+' · '+$('fDe').value+' a '+$('fHa').value],['Nota','Se excluyen los pagos de dispositivos Rpay (ya contabilizados en otros equipos).'],[],['Indicador','Valor'],...L.K.map(k=>[k[0],k[1]]),[],['Archivos cargados'],...FILES.map(f=>[f.name,f.tipo,f.n])]);
+ add('Resumen',[['Resumen de pagos'],['Filtro',($('fSuc').value||'Todas las sucursales')+' · '+$('fDe').value+' a '+$('fHa').value],['Nota','Solo pagos con estado «Pago Exitoso». Se excluyen los pagos de dispositivos Rpay (ya contabilizados en otros equipos).'],[],['Indicador','Valor'],...L.K.map(k=>[k[0],k[1]]),[],['Archivos cargados'],...FILES.map(f=>[f.name,f.tipo,f.n])]);
  add('Por día',[['Día','Pagos','Monto'],...L.dias.map(([k,a])=>[dmy(D(k.split('-').reverse().join('-'))),a.length,sum(a,p=>p.monto)])]);
  add('Por hora',[['Hora','Pagos'],...L.H.map((v,h)=>[h+':00',v])]);
  add('Por dispositivo',[['Dispositivo','Sucursal','Pagos','Monto','Efectivo','Tarjeta','En $0'],...L.dev.map(d=>[d.k,d.suc,d.n,d.m,d.ef,d.tj,d.c0])]);
