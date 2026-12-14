@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Resumen de pagos de estacionamiento</title>
+<meta name="claude:search" content="Herramienta para cargar planillas Excel de pagos y de tickets de descuento de un sistema de estacionamientos y obtener un resumen al instante. Se arrastran uno o varios archivos y la página muestra recaudación, pagos por día, hora, dispositivo y medio de pago, uso de descuentos y alertas para revisar. Permite exportar el resumen a Excel. Todo se procesa en el navegador.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1a2e);--ink:light-dark(#0b1a2e,#e8eef7);--mut:light-dark(#5a6878,#9fb0c4);--brand:#0a4da2;--brand2:light-dark(#e7f0fb,#12294a);--acc:#e30613;--line:light-dark(#dde4ee,#24395a);--ok:#1b8a4b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",system-ui,sans-serif;line-height:1.1;margin:0}
+h2{font-size:24px;margin-bottom:12px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+section{padding:28px 0;border-top:1px solid var(--line)}
+button,select,input{font:inherit;font-size:16px;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px}
+button{cursor:pointer;font-weight:600}button.pri{background:var(--brand);color:#fff;border-color:var(--brand)}
+:focus-visible{outline:3px solid #ffb400;outline-offset:2px}
+table{border-collapse:collapse;width:100%;font-size:15px}th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:start;white-space:nowrap}th{font-size:13px;color:var(--mut);font-weight:600}td.n,th.n{text-align:end;font-variant-numeric:tabular-nums}
+pre,.scroll{overflow-x:auto}
+.hide{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mut)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+header{background:var(--brand);color:#fff}
+header .wrap{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px;padding-block:32px;align-items:center}
+header h1{font-size:clamp(30px,5vw,48px)}
+header p{color:#d6e4f7;margin:10px 0 0;max-width:60ch}
+#drop{border:2px dashed #9cc0ee;border-radius:14px;padding:26px;text-align:center;background:#0d58b8;transition:background .15s}
+#drop.on{background:#1767cc;border-color:#fff}
+#drop b{display:block;font-size:20px;font-family:"Space Grotesk",sans-serif}
+#drop small{color:#cfe0f6}
+#drop label{display:inline-block;margin-top:12px;background:#fff;color:var(--brand);padding:10px 18px;border-radius:8px;font-weight:600;cursor:pointer}
+#files{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.chip{background:#ffffff22;border-radius:20px;padding:4px 12px;font-size:13px}
+@media(max-width:800px){header .wrap{grid-template-columns:minmax(0,1fr)}}
+</style>
+<header>
+<div class="wrap">
+ <div>
+  <h1>Resumen de pagos y descuentos</h1>
+  <p>Arrastra las planillas exportadas del sistema (Pagos y/o Reporte de uso de Descuento). Puedes cargar varias a la vez, de distintos días o sucursales: se juntan, se eliminan duplicados y se arma el resumen. Los archivos no salen de tu equipo.</p>
+ </div>
+ <div>
+  <div id="drop">
+   <b>Suelta aquí los .xlsx o .csv</b>
+   <small>Pagos-xxxx.xlsx · Reporte_de_uso_de_Descuento-xxxx.xlsx</small><br>
+   <label for="fi">Elegir archivos</label>
+   <input id="fi" type="file" accept=".xlsx,.xls,.csv" multiple class="hide">
+  </div>
+  <div id="files"></div>
+ </div>
+</div>
+</header>
+
+<style>
+#bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+#bar .wrap{display:flex;flex-wrap:wrap;gap:10px;align-items:end;padding-block:12px}
+#bar label{display:grid;font-size:13px;color:var(--mut);gap:2px}
+#bar .sp{flex:1}
+#msg{font-size:14px;color:var(--mut)}
+@media(max-width:900px){#bar{position:static}}
+</style>
+<div id="bar">
+ <div class="wrap">
+  <label>Sucursal<select id="fSuc"><option value="">Todas</option></select></label>
+  <label>Desde<input id="fDe" type="date"></label>
+  <label>Hasta<input id="fHa" type="date"></label>
+  <label>Dispositivo<select id="fDev"><option value="">Todos</option></select></label>
+  <span class="sp"></span>
+  <span id="msg">Sin datos cargados.</span>
+  <button id="bXls" class="pri hide">Exportar resumen a Excel</button>
+  <button id="bCopy" class="hide">Copiar resumen</button>
+  <button id="bClr">Limpiar</button>
+ </div>
+</div>
+
+<style>
+#empty{padding:48px 0;color:var(--mut)}
+#empty ol{max-width:70ch}
+.kp{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.kp div{background:var(--bg);padding:16px;border:1px solid var(--line);border-radius:12px}
+.kp b{display:block;font:700 clamp(22px,2.6vw,28px)/1.15 "Space Grotesk",sans-serif;overflow-wrap:anywhere}
+.kp span{font-size:13px;color:var(--mut)}
+.kp .big{background:var(--brand);color:#fff;border-color:var(--brand)}.kp .big span{color:#d6e4f7}
+</style>
+<main class="wrap">
+ <div id="empty">
+  <h2>Cómo usarla</h2>
+  <ol>
+   <li>En el sistema, exporta el reporte de <b>Pagos</b> (y si quieres, el de <b>uso de Descuento</b>) del periodo que necesites.</li>
+   <li>Arrastra los archivos al recuadro azul o usa «Elegir archivos». Puedes agregar más después: se suman a lo ya cargado.</li>
+   <li>Filtra por sucursal, fecha o dispositivo. Exporta el resumen a Excel o cópialo para pegarlo en un correo.</li>
+  </ol>
+ </div>
+
+ <div id="out" class="hide">
+ <section>
+  <h2 id="tit">Resumen</h2>
+  <div class="kp" id="kpi"></div>
+ </section>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+.rows .r{display:grid;grid-template-columns:7.5em minmax(0,1fr) 10em;gap:10px;align-items:center;padding:4px 0;font-size:14px}
+.rows .t{height:20px;background:var(--brand2);border-radius:4px;overflow:hidden}
+.rows .t i{display:block;height:100%;background:var(--brand)}
+.rows .v{text-align:end;font-variant-numeric:tabular-nums}
+.hrs{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:3px;align-items:end;height:180px;border-bottom:1px solid var(--line)}
+.hrs i{display:block;background:var(--brand);border-radius:3px 3px 0 0;min-height:1px}
+.hrs i.pk{background:var(--acc)}
+.hl{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:3px;font-size:11px;color:var(--mut);text-align:center}
+.note{font-size:14px;color:var(--mut);margin:8px 0 0}
+</style>
+ <section class="two">
+  <div><h2>Recaudación por día</h2><div class="rows" id="dias"></div></div>
+  <div><h2>Pagos por hora</h2><div class="hrs" id="hrs"></div><div class="hl" id="hl"></div><p class="note" id="hnote"></p></div>
+ </section>
+
+ <section>
+  <h2>Por dispositivo / operador</h2>
+  <div class="scroll"><table id="tDev"></table></div>
+ </section>
+
+ <section class="two">
+  <div><h2>Medio de pago</h2><div class="rows" id="medio"></div></div>
+  <div><h2>Tipo de tarjeta</h2><div class="rows" id="tarj"></div></div>
+ </section>
+
+ <section id="sSuc" class="hide">
+  <h2>Por sucursal</h2>
+  <div class="scroll"><table id="tSuc"></table></div>
+ </section>
+
+<style>
+.al{border-left:4px solid var(--acc);padding:4px 0 4px 14px;margin:14px 0}
+.al h3{font-size:18px}
+.al p{margin:4px 0 8px;color:var(--mut);font-size:14px}
+.okm{border-left-color:var(--ok)}
+details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+</style>
+ <section>
+  <h2>Descuentos</h2>
+  <div class="kp" id="kDesc"></div>
+  <div id="dDesc"></div>
+ </section>
+
+ <section>
+  <h2>Alertas para revisar</h2>
+  <div id="alertas"></div>
+ </section>
+ </div>
+</main>
+
+<style>
+footer{padding:28px 0 40px;color:var(--mut);font-size:13px;border-top:1px solid var(--line);margin-top:20px}
+</style>
+<footer><div class="wrap">Central Parking · Mantenimiento. Reconoce automáticamente las columnas del export de Pagos (ID, ID transacción, Sucursal, Operador, Dispositivo, Monto, Descuento, Medio de pago, Fecha Creación, Folio, Estado en SII…) y del Reporte de uso de Descuento (Código, Creado por, Usado, Fecha de uso, Transacción asociada, Pago asociado).</div></footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+{
+const $=s=>document.getElementById(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clp=n=>'$'+Math.round(n||0).toLocaleString('es-CL');
+const num=n=>Math.round(n||0).toLocaleString('es-CL');
+const pct=(a,b)=>b?(a/b*100).toFixed(1).replace('.',',')+'%':'—';
+const cl=s=>String(s??'').replace(/\s+/g,' ').trim();
+const N=v=>{if(typeof v==='number')return v;const s=cl(v).replace(/\./g,'').replace(',','.');const x=parseFloat(s);return isNaN(x)?0:x};
+const D=v=>{if(v instanceof Date)return v;if(typeof v==='number'){return new Date(Math.round((v-25569)*864e5)+new Date().getTimezoneOffset()*6e4)}const m=cl(v).match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);return m?new Date(+m[3],m[2]-1,+m[1],+(m[4]||0),+(m[5]||0)):null};
+const ymd=d=>d?d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'):'';
+const dmy=d=>d?String(d.getDate()).padStart(2,'0')+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+d.getFullYear():'';
+const dmyh=d=>d?dmy(d)+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'):'';
+const tarjN=t=>{t=cl(t).toLowerCase();if(!t)return'';if(/cred/.test(t))return'Crédito';if(/deb/.test(t))return'Débito';if(/prep/.test(t))return'Prepago';if(/sin pin/.test(t))return'Comprobante sin PIN';if(/con pin/.test(t))return'Comprobante con PIN';return cl(t)};
+
+let PAG=new Map(), DES=new Map(), FILES=[], last=null;
+
+function readFile(f){return f.arrayBuffer().then(buf=>{
+ const wb=XLSX.read(buf,{type:'array',cellDates:false});
+ let tipo='desconocido',n=0;
+ for(const sn of wb.SheetNames){
+  const rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{defval:null,raw:true});
+  if(!rows.length)continue;
+  const h=Object.keys(rows[0]).map(cl);
+  const k=o=>{const r={};for(const key in o)r[cl(key)]=o[key];return r};
+  if(h.includes('Monto')&&h.includes('Medio de pago')){tipo='Pagos';
+   for(const o0 of rows){const o=k(o0);const id=cl(o['ID']);if(!id)continue;
+    PAG.set(id,{id,tx:cl(o['ID transacción']),suc:cl(o['Sucursal'])||'(sin sucursal)',pat:cl(o['Patente']),op:cl(o['Operador']),dev:cl(o['Dispositivo'])||cl(o['Operador'])||'(sin dispositivo)',
+     min:N(o['Minutos']),sub:N(o['Subtotal']),red:N(o['Redondeo']),desc:N(o['Descuento']),monto:N(o['Monto']),ndesc:cl(o['Nombre Descuento']),cupon:cl(o['Cupón Descuento']),
+     f:D(o['Fecha Creación']),fx:D(o['Fecha de Exito/Rechazo']),folio:cl(o['Folio']),estado:cl(o['Estado']),sii:cl(o['Estado en SII']),medio:cl(o['Medio de pago'])||'(sin dato)',
+     tarj:tarjN(o['Tipo Tarjeta']),serv:cl(o['Servicio']),cobro:cl(o['Tipo de Cobro']),descr:cl(o['Descripción'])});n++}
+  } else if(h.includes('Código')&&h.includes('Usado')){tipo='Descuentos';
+   for(const o0 of rows){const o=k(o0);const c=cl(o['Código']);if(!c)continue;const key=c+'|'+cl(o['Pago asociado']);
+    DES.set(key,{cod:c,por:cl(o['Creado por'])||'(sin usuario)',fc:D(o['Fecha creación']),usado:/^s/i.test(cl(o['Usado'])),fu:D(o['Fecha de uso']),tx:cl(o['Transacción asociada']),pago:cl(o['Pago asociado'])});n++}
+  }
+ }
+ FILES.push({name:f.name,tipo,n});
+})}
+
+async function load(list){
+ $('msg').textContent='Leyendo '+list.length+' archivo(s)…';
+ for(const f of list){try{await readFile(f)}catch(e){FILES.push({name:f.name,tipo:'error al leer',n:0})}}
+ fillFilters();render();
+}
+
+function fillFilters(){
+ const P=[...PAG.values()];
+ const sel=(id,vals,first)=>{const s=$(id),cur=s.value;s.innerHTML='<option value="">'+first+'</option>'+[...new Set(vals)].sort().map(v=>'<option>'+esc(v)+'</option>').join('');s.value=cur};
+ sel('fSuc',P.map(p=>p.suc),'Todas');sel('fDev',P.map(p=>p.dev),'Todos');
+ const ds=P.map(p=>p.f).filter(Boolean).sort((a,b)=>a-b);
+ if(ds.length&&!$('fDe').value){$('fDe').value=ymd(ds[0]);$('fHa').value=ymd(ds[ds.length-1])}
+ $('files').innerHTML=FILES.map(f=>'<span class="chip">'+esc(f.name)+' · '+esc(f.tipo)+' · '+num(f.n)+' filas</span>').join('');
+}
+
+function grp(arr,key){const m=new Map();for(const p of arr){const k=key(p);if(!m.has(k))m.set(k,[]);m.get(k).push(p)}return m}
+const sum=(a,f)=>a.reduce((s,x)=>s+(f(x)||0),0);
+function bars(el,items,fmt){const mx=Math.max(1,...items.map(i=>i.v));$(el).innerHTML=items.map(i=>'<div class="r"><span>'+esc(i.k)+'</span><span class="t"><i style="width:'+(i.v/mx*100).toFixed(1)+'%"></i></span><span class="v">'+fmt(i)+'</span></div>').join('')}
+
+function render(){
+ const has=PAG.size||DES.size;
+ $('empty').classList.toggle('hide',!!has);$('out').classList.toggle('hide',!has);
+ ['bXls','bCopy'].forEach(b=>$(b).classList.toggle('hide',!has));
+ if(!has){$('msg').textContent='Sin datos cargados.';return}
+ const fs=$('fSuc').value,fd=$('fDev').value,de=$('fDe').value,ha=$('fHa').value;
+ const P=[...PAG.values()].filter(p=>(!fs||p.suc===fs)&&(!fd||p.dev===fd)&&(!de||ymd(p.f)>=de)&&(!ha||ymd(p.f)<=ha));
+ $('msg').textContent=num(P.length)+' pagos en el filtro · '+num(PAG.size)+' cargados'+(DES.size?' · '+num(DES.size)+' tickets de descuento':'');
+ const tot=sum(P,p=>p.monto),con=P.filter(p=>p.monto>0),cero=P.length-con.length;
+ const lib=P.filter(p=>/liberad/i.test(p.cobro+' '+p.descr));
+ const dias=[...grp(P,p=>ymd(p.f)).entries()].filter(e=>e[0]).sort();
+ $('tit').textContent='Resumen'+(fs?' · '+fs:'')+(de?' · '+dmy(D(de.split('-').reverse().join('-')))+' al '+dmy(D(ha.split('-').reverse().join('-'))):'');
+ const K=[
+  ['Recaudación total',clp(tot),1],['Pagos registrados',num(P.length)],['Pagos con cobro',num(con.length)],['Ticket promedio',clp(con.length?tot/con.length:0)],
+  ['Promedio diario',clp(dias.length?tot/dias.length:0)],['Estadía promedio',num(P.length?sum(P,p=>p.min)/P.length:0)+' min'],
+  ['Pagos en $0',num(cero)],['Patentes liberadas',num(lib.length)],['Descuentos otorgados',clp(sum(P,p=>p.desc))],['Redondeo a favor cliente',clp(sum(P,p=>p.red))]];
+ $('kpi').innerHTML=K.map(k=>'<div'+(k[2]?' class="big"':'')+'><b>'+esc(k[1])+'</b><span>'+esc(k[0])+'</span></div>').join('');
+
+ bars('dias',dias.map(([k,a])=>({k:dmy(D(k.split('-').reverse().join('-'))),v:sum(a,p=>p.monto),n:a.length})),i=>clp(i.v));
+ const H=Array.from({length:24},(_,h)=>P.filter(p=>p.f&&p.f.getHours()===h).length),hm=Math.max(1,...H),pk=H.indexOf(Math.max(...H));
+ $('hrs').innerHTML=H.map((v,h)=>'<i'+(h===pk?' class="pk"':'')+' title="'+h+':00 · '+v+' pagos" style="height:'+(v/hm*100)+'%"></i>').join('');
+ $('hl').innerHTML=H.map((_,h)=>'<span>'+(h%3===0?h:'')+'</span>').join('');
+ $('hnote').textContent=P.length?'Hora punta: '+pk+':00 a '+(pk+1)+':00 con '+num(H[pk])+' pagos.':'';
+
+ const dev=[...grp(P,p=>p.dev).entries()].map(([k,a])=>({k,n:a.length,m:sum(a,p=>p.monto),ef:a.filter(p=>/efect/i.test(p.medio)).length,tj:a.filter(p=>/tarj/i.test(p.medio)).length,c0:a.filter(p=>!p.monto).length,suc:a[0].suc})).sort((a,b)=>b.m-a.m);
+ $('tDev').className='stack';
+ $('tDev').innerHTML='<thead><tr><th>Dispositivo</th><th class="n">Pagos</th><th class="n">Monto</th><th class="n">% del total</th><th class="n">Efectivo</th><th class="n">Tarjeta</th><th class="n">En $0</th></tr></thead><tbody>'+
+  dev.map(d=>'<tr><td>'+esc(d.k)+'</td><td class="n">'+num(d.n)+'</td><td class="n">'+clp(d.m)+'</td><td class="n">'+pct(d.m,tot)+'</td><td class="n">'+num(d.ef)+'</td><td class="n">'+num(d.tj)+'</td><td class="n">'+num(d.c0)+'</td></tr>').join('')+'</tbody>';
+
+ const med=[...grp(con,p=>p.medio).entries()].map(([k,a])=>({k,v:sum(a,p=>p.monto),n:a.length})).sort((a,b)=>b.v-a.v);
+ bars('medio',med,i=>clp(i.v)+' · '+pct(i.v,tot));
+ const tj=[...grp(P.filter(p=>p.tarj),p=>p.tarj).entries()].map(([k,a])=>({k,v:a.length,m:sum(a,p=>p.monto)})).sort((a,b)=>b.v-a.v);
+ bars('tarj',tj,i=>num(i.v)+' pagos');
+
+ const sucs=[...grp(P,p=>p.suc).entries()].map(([k,a])=>({k,n:a.length,m:sum(a,p=>p.monto),d:new Set(a.map(p=>ymd(p.f))).size})).sort((a,b)=>b.m-a.m);
+ $('sSuc').classList.toggle('hide',sucs.length<2);$('tSuc').className='stack';
+ $('tSuc').innerHTML='<thead><tr><th>Sucursal</th><th class="n">Pagos</th><th class="n">Monto</th><th class="n">% del total</th><th class="n">Días</th><th class="n">Promedio diario</th></tr></thead><tbody>'+
+  sucs.map(s=>'<tr><td>'+esc(s.k)+'</td><td class="n">'+num(s.n)+'</td><td class="n">'+clp(s.m)+'</td><td class="n">'+pct(s.m,tot)+'</td><td class="n">'+s.d+'</td><td class="n">'+clp(s.m/s.d)+'</td></tr>').join('')+'</tbody>';
+
+ // Descuentos
+ const PD=P.filter(p=>p.desc>0||p.cupon||p.ndesc);
+ const Dl=[...DES.values()],Du=Dl.filter(d=>d.usado);
+ const byCode=new Map();for(const d of Dl)byCode.set(d.cod,d);
+ const kd=[['Pagos con descuento',num(PD.length)],['Monto descontado',clp(sum(PD,p=>p.desc))]];
+ if(Dl.length)kd.push(['Tickets emitidos (reporte)',num(Dl.length)],['Tickets usados',num(Du.length)+' · '+pct(Du.length,Dl.length)],['Tickets sin usar',num(Dl.length-Du.length)]);
+ $('kDesc').innerHTML=kd.map(k=>'<div><b>'+esc(k[1])+'</b><span>'+esc(k[0])+'</span></div>').join('');
+ const nd=[...grp(PD,p=>p.ndesc||'(sin nombre)').entries()].map(([k,a])=>'<tr><td>'+esc(k)+'</td><td class="n">'+num(a.length)+'</td><td class="n">'+clp(sum(a,p=>p.desc))+'</td></tr>').join('');
+ let h=PD.length?'<h3 style="margin-top:20px">Por tipo de descuento</h3><div class="scroll"><table><thead><tr><th>Descuento</th><th class="n">Pagos</th><th class="n">Monto descontado</th></tr></thead><tbody>'+nd+'</tbody></table></div>':'<p class="note">No hay pagos con descuento en el filtro.</p>';
+ if(Dl.length){
+  const em=[...grp(Dl,d=>d.por).entries()].map(([k,a])=>{const u=a.filter(d=>d.usado).length;return'<tr><td>'+esc(k)+'</td><td class="n">'+num(a.length)+'</td><td class="n">'+num(u)+'</td><td class="n">'+pct(u,a.length)+'</td></tr>'}).join('');
+  h+='<h3 style="margin-top:20px">Tickets por emisor</h3><div class="scroll"><table><thead><tr><th>Emitido por</th><th class="n">Emitidos</th><th class="n">Usados</th><th class="n">% uso</th></tr></thead><tbody>'+em+'</tbody></table></div>';
+ }
+ $('dDesc').innerHTML=h;
+
+ // Alertas
+ const A=[];
+ const txg=[...grp(P.filter(p=>p.tx),p=>p.tx).entries()].filter(e=>e[1].length>1);
+ const dob=txg.filter(([,a])=>a.some((p,i)=>a.some((q,j)=>j>i&&q.monto===p.monto&&p.monto>0)));
+ A.push({t:'Posible doble cobro',d:'Misma transacción con dos pagos del mismo monto.',rows:dob.flatMap(e=>e[1])});
+ A.push({t:'Transacción con más de un pago',d:'Puede ser un pago complementario (pagó, se quedó más tiempo y volvió a pagar) o un error.',rows:txg.filter(e=>!dob.includes(e)).flatMap(e=>e[1])});
+ A.push({t:'Cobro sin folio (sin boleta)',d:'Pagos con monto mayor a $0 que no tienen folio.',rows:P.filter(p=>p.monto>0&&!p.folio)});
+ A.push({t:'Rechazado por SII',d:'Estado en SII distinto de DOK.',rows:P.filter(p=>p.sii&&p.sii!=='DOK')});
+ A.push({t:'Patentes liberadas',d:'Salida sin cobro registrada como liberada.',rows:lib});
+ A.push({t:'Pago no exitoso',d:'Estado distinto de «Pago Exitoso».',rows:P.filter(p=>p.estado&&!/exitoso/i.test(p.estado))});
+ A.push({t:'Otro servicio / medio de pago poco común',d:'Pagos que no son «Pago de Transacción» o con medio distinto de efectivo o tarjeta.',rows:P.filter(p=>(p.serv&&!/transacci/i.test(p.serv))||!/efect|tarj/i.test(p.medio))});
+ if(Dl.length){
+  const cnt=new Map();for(const d of Du)cnt.set(d.cod,(cnt.get(d.cod)||0)+1);
+  const rep=Du.filter(d=>cnt.get(d.cod)>1);
+  A.push({t:'Ticket de descuento usado más de una vez',d:'Mismo código con más de un pago asociado.',des:rep});
+  const sinR=PD.filter(p=>p.cupon&&!byCode.has(p.cupon));
+  A.push({t:'Cupón en pagos que no está en el reporte de descuentos',d:'El cupón aplicado no aparece en el reporte cargado (puede ser de otro periodo o de otro convenio).',rows:sinR});
+ }
+ last={P,tot,K,dias,H,dev,med,tj,sucs,PD,Dl,Du,A};
+ $('alertas').innerHTML=A.map(a=>{const n=(a.rows||a.des||[]).length;if(!n)return'<div class="al okm"><h3>'+esc(a.t)+': sin casos</h3></div>';
+  const tb=a.des?'<table class="stack"><thead><tr><th>Código</th><th>Emitido por</th><th>Fecha uso</th><th>Transacción</th><th>Pago</th></tr></thead><tbody>'+a.des.map(d=>'<tr><td>'+esc(d.cod)+'</td><td>'+esc(d.por)+'</td><td>'+dmyh(d.fu)+'</td><td>'+esc(d.tx)+'</td><td>'+esc(d.pago)+'</td></tr>').join('')+'</tbody></table>'
+   :'<table class="stack"><thead><tr><th>Fecha</th><th>ID pago</th><th>Transacción</th><th>Patente</th><th>Dispositivo</th><th class="n">Monto</th><th>Medio</th><th>Folio</th></tr></thead><tbody>'+a.rows.slice(0,200).map(p=>'<tr><td>'+dmyh(p.f)+'</td><td>'+esc(p.id)+'</td><td>'+esc(p.tx)+'</td><td>'+esc(p.pat)+'</td><td>'+esc(p.dev)+'</td><td class="n">'+clp(p.monto)+'</td><td>'+esc(p.medio)+'</td><td>'+esc(p.folio)+'</td></tr>').join('')+'</tbody></table>'+(n>200?'<p class="note">Se muestran 200 de '+num(n)+'; el Excel trae todos.</p>':'');
+  return'<div class="al"><h3>'+esc(a.t)+': '+num(n)+'</h3><p>'+esc(a.d)+'</p><details><summary>Ver detalle</summary><div class="scroll">'+tb+'</div></details></div>'}).join('');
+}
+
+function toXlsx(){
+ const L=last,wb=XLSX.utils.book_new(),add=(n,a)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(a),n);
+ add('Resumen',[['Resumen de pagos'],['Filtro',($('fSuc').value||'Todas las sucursales')+' · '+$('fDe').value+' a '+$('fHa').value],[],['Indicador','Valor'],...L.K.map(k=>[k[0],k[1]]),[],['Archivos cargados'],...FILES.map(f=>[f.name,f.tipo,f.n])]);
+ add('Por día',[['Día','Pagos','Monto'],...L.dias.map(([k,a])=>[dmy(D(k.split('-').reverse().join('-'))),a.length,sum(a,p=>p.monto)])]);
+ add('Por hora',[['Hora','Pagos'],...L.H.map((v,h)=>[h+':00',v])]);
+ add('Por dispositivo',[['Dispositivo','Sucursal','Pagos','Monto','Efectivo','Tarjeta','En $0'],...L.dev.map(d=>[d.k,d.suc,d.n,d.m,d.ef,d.tj,d.c0])]);
+ add('Medios de pago',[['Medio','Pagos','Monto'],...L.med.map(m=>[m.k,m.n,m.v]),[],['Tipo tarjeta','Pagos','Monto'],...L.tj.map(t=>[t.k,t.v,t.m])]);
+ if(L.sucs.length>1)add('Por sucursal',[['Sucursal','Pagos','Monto','Días','Promedio diario'],...L.sucs.map(s=>[s.k,s.n,s.m,s.d,Math.round(s.m/s.d)])]);
+ add('Descuentos',[['Fecha','ID pago','Transacción','Patente','Dispositivo','Nombre descuento','Cupón','Descuento','Monto'],...L.PD.map(p=>[dmyh(p.f),p.id,p.tx,p.pat,p.dev,p.ndesc,p.cupon,p.desc,p.monto])]);
+ add('Alertas',[['Alerta','Fecha','ID pago / Código','Transacción','Patente','Dispositivo / Emisor','Monto','Medio','Folio'],...L.A.flatMap(a=>a.des?a.des.map(d=>[a.t,dmyh(d.fu),d.cod,d.tx,'',d.por,'','','']):a.rows.map(p=>[a.t,dmyh(p.f),p.id,p.tx,p.pat,p.dev,p.monto,p.medio,p.folio]))]);
+ add('Pagos (filtro)',[['ID','ID transacción','Sucursal','Patente','Dispositivo','Fecha','Minutos','Subtotal','Redondeo','Descuento','Monto','Medio de pago','Tipo tarjeta','Folio','Estado SII','Tipo de cobro','Cupón'],...L.P.map(p=>[p.id,p.tx,p.suc,p.pat,p.dev,dmyh(p.f),p.min,p.sub,p.red,p.desc,p.monto,p.medio,p.tarj,p.folio,p.sii,p.cobro,p.cupon])]);
+ return XLSX.write(wb,{type:'array',bookType:'xlsx'});
+}
+
+$('bXls').addEventListener('click',async()=>{
+ const name='Resumen pagos '+($('fSuc').value||'todas')+' '+$('fDe').value+' a '+$('fHa').value+'.xlsx';
+ const blob=new Blob([toXlsx()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+ if(!window.claude){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);$('msg').textContent='Excel descargado.';return}
+ try{const dl=await window.claude.use('downloads');if(!dl)throw{code:'unavailable'};await dl.save({filename:name,data:blob});$('msg').textContent='Excel guardado.'}
+ catch(e){$('msg').textContent=e&&e.code==='declined'?'Descarga cancelada.':'La descarga no está disponible en esta vista; usa «Copiar resumen».'}
+});
+$('bCopy').addEventListener('click',async()=>{
+ const L=last;let t=$('tit').textContent+'\n'+L.K.map(k=>k[0]+': '+k[1]).join('\n')+'\n\nPor dispositivo\n'+L.dev.map(d=>d.k+'\t'+d.n+'\t'+clp(d.m)).join('\n')+'\n\nAlertas\n'+L.A.map(a=>a.t+': '+(a.rows||a.des||[]).length).join('\n');
+ try{await navigator.clipboard.writeText(t);$('msg').textContent='Resumen copiado.'}catch(e){$('msg').textContent='No se pudo copiar.'}
+});
+$('bClr').addEventListener('click',()=>{PAG=new Map();DES=new Map();FILES=[];['fDe','fHa'].forEach(i=>$(i).value='');fillFilters();render()});
+['fSuc','fDev','fDe','fHa'].forEach(i=>$(i).addEventListener('change',render));
+$('fi').addEventListener('change',e=>{load([...e.target.files]);e.target.value=''});
+const dz=$('drop');
+['dragenter','dragover'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('on')}));
+['dragleave','drop'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove('on')}));
+dz.addEventListener('drop',e=>load([...e.dataTransfer.files]));
+document.addEventListener('dragover',e=>e.preventDefault());document.addEventListener('drop',e=>{e.preventDefault();if(e.target!==dz&&!dz.contains(e.target))load([...e.dataTransfer.files])});
+}
+</script>
+</body>
+</html>
