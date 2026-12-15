@@ -19,7 +19,7 @@ section{padding:28px 0;border-top:1px solid var(--line)}
 button,select,input{font:inherit;font-size:16px;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px}
 button{cursor:pointer;font-weight:600}button.pri{background:var(--brand);color:#fff;border-color:var(--brand)}
 :focus-visible{outline:3px solid #ffb400;outline-offset:2px}
-table{border-collapse:collapse;width:100%;font-size:15px}th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:start;white-space:nowrap}th{font-size:13px;color:var(--mut);font-weight:600}td.n,th.n{text-align:end;font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%;font-size:15px}th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:start;white-space:nowrap}th{font-size:13px;color:var(--mut);font-weight:600}td.n,th.n{text-align:end;font-variant-numeric:tabular-nums}tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
 pre,.scroll{overflow-x:auto}
 .hide{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -90,7 +90,7 @@ header p{color:#d6e4f7;margin:10px 0 0;max-width:60ch}
 .kp div{background:var(--bg);padding:16px;border:1px solid var(--line);border-radius:12px}
 .kp b{display:block;font:700 clamp(22px,2.6vw,28px)/1.15 "Space Grotesk",sans-serif;overflow-wrap:anywhere}
 .kp span{font-size:13px;color:var(--mut)}
-.kp .big{background:var(--brand);color:#fff;border-color:var(--brand)}.kp .big span{color:#d6e4f7}
+.kp .big{background:var(--brand);color:#fff;border-color:var(--brand)}.kp .big span{color:#d6e4f7}.kp .mid{background:var(--brand2);border-color:var(--brand2)}
 </style>
 <main class="wrap">
  <div id="empty">
@@ -242,11 +242,15 @@ function render(){
  const lib=P.filter(p=>/liberad/i.test(p.cobro+' '+p.descr));
  const dias=[...grp(P,p=>ymd(p.f)).entries()].filter(e=>e[0]).sort();
  $('tit').textContent='Resumen'+(fs?' · '+fs:'')+(de?' · '+dmy(D(de.split('-').reverse().join('-')))+' al '+dmy(D(ha.split('-').reverse().join('-'))):'');
+ const EF=P.filter(p=>/efect/i.test(p.medio)&&!/salida/i.test(p.dev)),TJ=P.filter(p=>/tarj/i.test(p.medio)),EFc=EF.filter(p=>p.monto>0);
+ const efM=sum(EF,p=>p.monto),tjM=sum(TJ,p=>p.monto);
  const K=[
-  ['Recaudación total',clp(tot),1],['Pagos registrados',num(P.length)],['Pagos con cobro',num(con.length)],['Ticket promedio',clp(con.length?tot/con.length:0)],
+  ['Recaudación total',clp(tot),1],
+  ['Efectivo · '+num(EF.length)+' transacciones, '+num(EFc.length)+' con cobro (sin Totem de Salida)',clp(efM),2],
+  ['Tarjeta · '+num(TJ.length)+' transacciones',clp(tjM),2],['Pagos registrados',num(P.length)],['Pagos con cobro',num(con.length)],['Ticket promedio',clp(con.length?tot/con.length:0)],
   ['Promedio diario',clp(dias.length?tot/dias.length:0)],['Estadía promedio',num(P.length?sum(P,p=>p.min)/P.length:0)+' min'],
   ['Pagos en $0',num(cero)],['Patentes liberadas',num(lib.length)],['Descuentos otorgados',clp(sum(P,p=>p.desc))],['Redondeo a favor cliente',clp(sum(P,p=>p.red))]];
- $('kpi').innerHTML=K.map(k=>'<div'+(k[2]?' class="big"':'')+'><b>'+esc(k[1])+'</b><span>'+esc(k[0])+'</span></div>').join('');
+ $('kpi').innerHTML=K.map(k=>'<div'+(k[2]===1?' class="big"':k[2]===2?' class="mid"':'')+'><b>'+esc(k[1])+'</b><span>'+esc(k[0])+'</span></div>').join('');
 
  bars('dias',dias.map(([k,a])=>({k:dmy(D(k.split('-').reverse().join('-'))),v:sum(a,p=>p.monto),n:a.length})),i=>clp(i.v));
  const H=Array.from({length:24},(_,h)=>P.filter(p=>p.f&&p.f.getHours()===h).length),hm=Math.max(1,...H),pk=H.indexOf(Math.max(...H));
@@ -254,10 +258,12 @@ function render(){
  $('hl').innerHTML=H.map((_,h)=>'<span>'+(h%3===0?h:'')+'</span>').join('');
  $('hnote').textContent=P.length?'Hora punta: '+pk+':00 a '+(pk+1)+':00 con '+num(H[pk])+' pagos.':'';
 
- const dev=[...grp(P,p=>p.dev).entries()].map(([k,a])=>({k,n:a.length,m:sum(a,p=>p.monto),ef:a.filter(p=>/efect/i.test(p.medio)).length,tj:a.filter(p=>/tarj/i.test(p.medio)).length,c0:a.filter(p=>!p.monto).length,suc:a[0].suc})).sort((a,b)=>b.m-a.m);
+ const dev=[...grp(P,p=>p.dev).entries()].map(([k,a])=>({k,n:a.length,m:sum(a,p=>p.monto),ef:a.filter(p=>/efect/i.test(p.medio)).length,tj:a.filter(p=>/tarj/i.test(p.medio)).length,efm:sum(a.filter(p=>/efect/i.test(p.medio)),p=>p.monto),tjm:sum(a.filter(p=>/tarj/i.test(p.medio)),p=>p.monto),c0:a.filter(p=>!p.monto).length,suc:a[0].suc})).sort((a,b)=>b.m-a.m);
  $('tDev').className='stack';
- $('tDev').innerHTML='<thead><tr><th>Dispositivo</th><th class="n">Pagos</th><th class="n">Monto</th><th class="n">% del total</th><th class="n">Efectivo</th><th class="n">Tarjeta</th><th class="n">En $0</th></tr></thead><tbody>'+
-  dev.map(d=>'<tr><td>'+esc(d.k)+'</td><td class="n">'+num(d.n)+'</td><td class="n">'+clp(d.m)+'</td><td class="n">'+pct(d.m,tot)+'</td><td class="n">'+num(d.ef)+'</td><td class="n">'+num(d.tj)+'</td><td class="n">'+num(d.c0)+'</td></tr>').join('')+'</tbody>';
+ const T=k=>sum(dev,d=>d[k]);
+ $('tDev').innerHTML='<thead><tr><th>Dispositivo</th><th class="n">Pagos</th><th class="n">Monto total</th><th class="n">% del total</th><th class="n">Trans. efectivo</th><th class="n">$ Efectivo</th><th class="n">Trans. tarjeta</th><th class="n">$ Tarjeta</th><th class="n">En $0</th></tr></thead><tbody>'+
+  dev.map(d=>'<tr><td>'+esc(d.k)+'</td><td class="n">'+num(d.n)+'</td><td class="n">'+clp(d.m)+'</td><td class="n">'+pct(d.m,tot)+'</td><td class="n">'+num(d.ef)+'</td><td class="n">'+clp(d.efm)+'</td><td class="n">'+num(d.tj)+'</td><td class="n">'+clp(d.tjm)+'</td><td class="n">'+num(d.c0)+'</td></tr>').join('')+
+  '<tr class="tot"><td>TOTAL</td><td class="n">'+num(T('n'))+'</td><td class="n">'+clp(T('m'))+'</td><td class="n">'+pct(T('m'),tot)+'</td><td class="n">'+num(T('ef'))+'</td><td class="n">'+clp(T('efm'))+'</td><td class="n">'+num(T('tj'))+'</td><td class="n">'+clp(T('tjm'))+'</td><td class="n">'+num(T('c0'))+'</td></tr></tbody>';
 
  const med=[...grp(con,p=>p.medio).entries()].map(([k,a])=>({k,v:sum(a,p=>p.monto),n:a.length})).sort((a,b)=>b.v-a.v);
  bars('medio',med,i=>clp(i.v)+' · '+pct(i.v,tot));
@@ -314,7 +320,7 @@ function toXlsx(){
  add('Resumen',[['Resumen de pagos'],['Filtro',($('fSuc').value||'Todas las sucursales')+' · '+$('fDe').value+' a '+$('fHa').value],['Nota','Solo pagos con estado «Pago Exitoso». Se excluyen los pagos de dispositivos Rpay (ya contabilizados en otros equipos).'],[],['Indicador','Valor'],...L.K.map(k=>[k[0],k[1]]),[],['Archivos cargados'],...FILES.map(f=>[f.name,f.tipo,f.n])]);
  add('Por día',[['Día','Pagos','Monto'],...L.dias.map(([k,a])=>[dmy(D(k.split('-').reverse().join('-'))),a.length,sum(a,p=>p.monto)])]);
  add('Por hora',[['Hora','Pagos'],...L.H.map((v,h)=>[h+':00',v])]);
- add('Por dispositivo',[['Dispositivo','Sucursal','Pagos','Monto','Efectivo','Tarjeta','En $0'],...L.dev.map(d=>[d.k,d.suc,d.n,d.m,d.ef,d.tj,d.c0])]);
+ add('Por dispositivo',[['Dispositivo','Sucursal','Pagos','Monto total','Trans. efectivo','$ Efectivo','Trans. tarjeta','$ Tarjeta','En $0'],...L.dev.map(d=>[d.k,d.suc,d.n,d.m,d.ef,d.efm,d.tj,d.tjm,d.c0]),['TOTAL','',...['n','m','ef','efm','tj','tjm','c0'].map(k=>sum(L.dev,d=>d[k]))]]);
  add('Medios de pago',[['Medio','Pagos','Monto'],...L.med.map(m=>[m.k,m.n,m.v]),[],['Tipo tarjeta','Pagos','Monto'],...L.tj.map(t=>[t.k,t.v,t.m])]);
  if(L.sucs.length>1)add('Por sucursal',[['Sucursal','Pagos','Monto','Días','Promedio diario'],...L.sucs.map(s=>[s.k,s.n,s.m,s.d,Math.round(s.m/s.d)])]);
  add('Descuentos',[['Fecha','ID pago','Transacción','Patente','Dispositivo','Nombre descuento','Cupón','Descuento','Monto'],...L.PD.map(p=>[dmyh(p.f),p.id,p.tx,p.pat,p.dev,p.ndesc,p.cupon,p.desc,p.monto])]);
