@@ -214,10 +214,16 @@ async function load(list){
  fillFilters();render();
 }
 
+function fillDev(){
+ const fs=$('fSuc').value,s=$('fDev'),cur=s.value;
+ const v=[...new Set([...PAG.values()].filter(p=>!EXCL(p)&&(!fs||p.suc===fs)).map(p=>p.dev))].sort((a,b)=>a.localeCompare(b,'es',{sensitivity:'base'}));
+ s.innerHTML='<option value="">Todos</option>'+v.map(x=>'<option>'+esc(x)+'</option>').join('');
+ s.value=v.includes(cur)?cur:'';
+}
 function fillFilters(){
  const P=[...PAG.values()].filter(p=>!EXCL(p));
  const sel=(id,vals,first)=>{const s=$(id),cur=s.value;s.innerHTML='<option value="">'+first+'</option>'+[...new Set(vals)].sort().map(v=>'<option>'+esc(v)+'</option>').join('');s.value=cur};
- sel('fSuc',P.map(p=>p.suc),'Todas');sel('fDev',P.map(p=>p.dev),'Todos');
+ sel('fSuc',P.map(p=>p.suc),'Todas');fillDev();
  const ds=P.map(p=>p.f).filter(Boolean).sort((a,b)=>a-b);
  if(ds.length&&!$('fDe').value){$('fDe').value=ymd(ds[0]);$('fHa').value=ymd(ds[ds.length-1])}
  $('files').innerHTML=FILES.map(f=>'<span class="chip">'+esc(f.name)+' · '+esc(f.tipo)+' · '+num(f.n)+' filas</span>').join('');
@@ -341,7 +347,8 @@ $('bCopy').addEventListener('click',async()=>{
  try{await navigator.clipboard.writeText(t);$('msg').textContent='Resumen copiado.'}catch(e){$('msg').textContent='No se pudo copiar.'}
 });
 $('bClr').addEventListener('click',()=>{PAG=new Map();DES=new Map();FILES=[];['fDe','fHa'].forEach(i=>$(i).value='');fillFilters();render()});
-['fSuc','fDev','fDe','fHa'].forEach(i=>$(i).addEventListener('change',render));
+$('fSuc').addEventListener('change',()=>{fillDev();render()});
+['fDev','fDe','fHa'].forEach(i=>$(i).addEventListener('change',render));
 $('fi').addEventListener('change',e=>{load([...e.target.files]);e.target.value=''});
 const dz=$('drop');
 ['dragenter','dragover'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('on')}));
