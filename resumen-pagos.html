@@ -248,13 +248,15 @@ function render(){
  const lib=P.filter(p=>/liberad/i.test(p.cobro+' '+p.descr));
  const dias=[...grp(P,p=>ymd(p.f)).entries()].filter(e=>e[0]).sort();
  $('tit').textContent='Resumen'+(fs?' · '+fs:'')+(de?' · '+dmy(D(de.split('-').reverse().join('-')))+' al '+dmy(D(ha.split('-').reverse().join('-'))):'');
- const EF=P.filter(p=>/efect/i.test(p.medio)&&!/salida/i.test(p.dev)),TJ=P.filter(p=>/tarj/i.test(p.medio)),EFc=EF.filter(p=>p.monto>0);
- const efM=sum(EF,p=>p.monto),tjM=sum(TJ,p=>p.monto);
+ const isK=p=>/klap/i.test(p.dev+' '+p.op);
+ const KL=P.filter(isK),EF=P.filter(p=>!isK(p)&&/efect/i.test(p.medio)&&!/salida/i.test(p.dev)),TJ=P.filter(p=>!isK(p)&&/tarj/i.test(p.medio)),EFc=EF.filter(p=>p.monto>0);
+ const efM=sum(EF,p=>p.monto),tjM=sum(TJ,p=>p.monto),klM=sum(KL,p=>p.monto);
  const K=[
   ['Recaudación total',clp(tot),1],
-  ['Efectivo · '+num(EF.length)+' transacciones, '+num(EFc.length)+' con cobro (sin Totem de Salida)',clp(efM),2],
-  ['Tarjeta · '+num(TJ.length)+' transacciones',clp(tjM),2],
-  ['Transacciones efectivo + tarjeta (Parking App) · '+clp(efM+tjM),num(EF.length+TJ.length),2],['Pagos registrados',num(P.length)],['Pagos con cobro',num(con.length)],['Ticket promedio',clp(con.length?tot/con.length:0)],
+  ['Efectivo · '+num(EF.length)+' transacciones, '+num(EFc.length)+' con cobro (sin Totem de Salida ni KLAP)',clp(efM),2],
+  ['Tarjeta en tótems (Paybox) · '+num(TJ.length)+' transacciones',clp(tjM),2],
+  ['KLAP · '+num(KL.length)+' transacciones',clp(klM),2],
+  ['Transacciones Parking App (efectivo + tarjeta + KLAP) · '+clp(efM+tjM+klM),num(EF.length+TJ.length+KL.length),2],['Pagos registrados',num(P.length)],['Pagos con cobro',num(con.length)],['Ticket promedio',clp(con.length?tot/con.length:0)],
   ['Promedio diario',clp(dias.length?tot/dias.length:0)],['Estadía promedio',num(P.length?sum(P,p=>p.min)/P.length:0)+' min'],
   ['Pagos en $0',num(cero)],['Patentes liberadas',num(lib.length)],['Descuentos otorgados',clp(sum(P,p=>p.desc))],['Redondeo a favor cliente',clp(sum(P,p=>p.red))]];
  $('kpi').innerHTML=K.map(k=>'<div'+(k[2]===1?' class="big"':k[2]===2?' class="mid"':'')+'><b>'+esc(k[1])+'</b><span>'+esc(k[0])+'</span></div>').join('');
