@@ -252,6 +252,12 @@ function match(){
  for(const [sid,p] of psm){const s=PS.get(sid);if(!cnt.has(s.suc))cnt.set(s.suc,new Map());const m=cnt.get(s.suc);m.set(p.suc,(m.get(p.suc)||0)+1);
   if(!devs.has(p.suc))devs.set(p.suc,new Set());devs.get(p.suc).add(p.dev)}
  const map=new Map();for(const [k,m] of cnt)map.set(k,[...m.entries()].sort((a,b)=>b[1]-a[1])[0][0]);
+ // si no hubo coincidencias, intentar por nombre (solo si es inequívoco)
+ const tok=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(w=>w&&!['clinica','de','la','el','los','las','y'].includes(w));
+ const paS=[...new Set([...PAG.values()].map(p=>p.suc))];
+ for(const ps of new Set([...PS.values()].map(x=>x.suc))){if(map.has(ps))continue;const t=tok(ps);if(!t.length)continue;
+  const c=paS.filter(a=>tok(a.split(',')[0]).join(' ')===t.join(' '));
+  if(c.length===1){map.set(ps,c[0]);const d=new Set([...PAG.values()].filter(p=>p.suc===c[0]&&/tarj/i.test(p.medio)&&!EXCL(p)).map(p=>p.dev));if(!devs.has(c[0]))devs.set(c[0],d)}}
  MT={psm,pm,map,devs};
 }
 
@@ -312,7 +318,9 @@ function render(){
   ['Transacciones Parking App (efectivo + tarjeta + KLAP) · '+clp(efM+tjM+klM),num(EF.length+TJ.length+KL.length),2],['Pagos registrados',num(P.length)],['Pagos con cobro',num(con.length)],['Ticket promedio',clp(con.length?tot/con.length:0)],
   ['Promedio diario',clp(dias.length?tot/dias.length:0)],['Estadía promedio',num(P.length?sum(P,p=>p.min)/P.length:0)+' min'],
   ['Pagos en $0',num(cero)],['Patentes liberadas',num(lib.length)],['Descuentos otorgados',clp(sum(P,p=>p.desc))],['Redondeo a favor cliente',clp(sum(P,p=>p.red))]];
- $('kpi').innerHTML=K.map(k=>'<div'+(k[2]===1?' class="big"':k[2]===2?' class="mid"':'')+'><b>'+esc(k[1])+'</b><span>'+esc(k[0])+'</span></div>').join('');
+ const psr=renderPS(de,ha,fs,inF);
+ if(psr&&psr.hasPA&&psr.AM.length){K.splice(5,0,['Payscan (banco) · '+num(psr.AM.length)+' transacciones aprobadas',clp(psr.amM),2],['Diferencia Payscan − tarjeta ParkingApp · '+num(psr.okN)+' de '+num(psr.AM.length)+' cuadradas',(psr.D0>0?'+':'')+clp(psr.D0).replace('$-','-$'),psr.D0?3:4])}
+ $('kpi').innerHTML=K.map(k=>'<div'+(k[2]===1?' class="big"':k[2]===2?' class="mid"':k[2]===3?' class="bad"':k[2]===4?' class="good"':'')+'><b>'+esc(k[1])+'</b><span>'+esc(k[0])+'</span></div>').join('');
 
  bars('dias',dias.map(([k,a])=>({k:dmy(D(k.split('-').reverse().join('-'))),v:sum(a,p=>p.monto),n:a.length})),i=>clp(i.v));
  const H=Array.from({length:24},(_,h)=>P.filter(p=>p.f&&p.f.getHours()===h).length),hm=Math.max(1,...H),pk=H.indexOf(Math.max(...H));
@@ -371,7 +379,7 @@ function render(){
   A.push({t:'Cupón en pagos que no está en el reporte de descuentos',d:'El cupón aplicado no aparece en el reporte cargado (puede ser de otro periodo o de otro convenio).',rows:sinR});
  }
  last={P,tot,K,dias,H,dev,med,tj,sucs,PD,Dl,Du,A};
- last.ps=renderPS(de,ha,fs,inF);
+ last.ps=psr;
  $('alertas').innerHTML=A.map(a=>{const n=(a.rows||a.des||[]).length;if(!n)return'<div class="al okm"><h3>'+esc(a.t)+': sin casos</h3></div>';
   const tb=a.des?'<table class="stack"><thead><tr><th>Código</th><th>Emitido por</th><th>Fecha uso</th><th>Transacción</th><th>Pago</th></tr></thead><tbody>'+a.des.map(d=>'<tr><td>'+esc(d.cod)+'</td><td>'+esc(d.por)+'</td><td>'+dmyh(d.fu)+'</td><td>'+esc(d.tx)+'</td><td>'+esc(d.pago)+'</td></tr>').join('')+'</tbody></table>'
    :'<table class="stack"><thead><tr><th>Fecha</th><th>ID pago</th><th>Transacción</th><th>Patente</th><th>Dispositivo</th><th class="n">Monto</th><th>Medio</th><th>Folio</th></tr></thead><tbody>'+a.rows.slice(0,200).map(p=>'<tr><td>'+dmyh(p.f)+'</td><td>'+esc(p.id)+'</td><td>'+esc(p.tx)+'</td><td>'+esc(p.pat)+'</td><td>'+esc(p.dev)+'</td><td class="n">'+clp(p.monto)+'</td><td>'+esc(p.medio)+'</td><td>'+esc(p.folio)+'</td></tr>').join('')+'</tbody></table>'+(n>200?'<p class="note">Se muestran 200 de '+num(n)+'; el Excel trae todos.</p>':'');
@@ -393,12 +401,12 @@ function renderPS(de,ha,fs,inF){
  $('psNote').textContent=hasPA?'Sucursales cruzadas: '+[...MT.map.entries()].map(([a,b])=>a+' → '+b).join(' · ')+'. Cada transacción aprobada de Payscan se cruza con un pago con tarjeta de ParkingApp por código de autorización y últimos 4 dígitos (si no trae autorización: últimos 4 + monto + hora). Diferencia = Payscan − ParkingApp.'+(noMap.length?' Sin planilla de ParkingApp cargada para: '+noMap.join(', ')+' (no entran en la cuadratura).':''):(PAG.size?'Ninguna transacción de Payscan coincide con los pagos de ParkingApp cargados. Carga la planilla de Pagos de ParkingApp de las mismas sucursales y fechas para cuadrar.':'Carga también la planilla de Pagos de ParkingApp de las mismas sucursales y fechas para cuadrar. Por ahora se muestra solo lo de Payscan.');
  const K=[['Payscan aprobadas · '+num(A.length)+' transacciones',clp(aM),'mid']];
  if(hasPA)K.push(['ParkingApp con tarjeta en equipos Payscan · '+num(PA.length)+' transacciones',clp(paM),'mid'],['Diferencia (Payscan − ParkingApp)'+(noMap.length?' · solo sucursales cruzadas':''),(D0>0?'+':'')+clp(D0).replace('$-','-$'),D0?'bad':'good'],['Transacciones cuadradas · de '+num(AM.length)+' aprobadas',num(okN)+' · '+pct(okN,AM.length),okN===AM.length?'good':''],['En Payscan y no en ParkingApp',num(sinPA.length)+' · '+clp(sum(sinPA,x=>x.monto)),sinPA.length?'bad':'good'],['En ParkingApp y no en Payscan',num(sinPS.length)+' · '+clp(sum(sinPS,p=>p.monto)),sinPS.length?'bad':'good']);
- K.push(['Comisión Payscan (aprobadas)',clp(sum(A,x=>x.com)),''],['No aprobadas (rechazadas, canceladas, reversadas)',num(NA.length),'']);
+ K.push(['No aprobadas (rechazadas, canceladas, reversadas)',num(NA.length),'']);
  $('kPS').innerHTML=K.map(k=>'<div class="'+k[2]+'"><b>'+esc(k[1])+'</b><span>'+esc(k[0])+'</span></div>').join('');
  const bs=[...grp(A,x=>x.suc).entries()].map(([k,a])=>{const ps2=MT.map.get(k)||'';const pa=PA.filter(p=>p.suc===ps2);return{k,ps2,n:a.length,m:sum(a,x=>x.monto),pn:pa.length,pm:sum(pa,p=>p.monto),s1:a.filter(x=>!MT.psm.has(x.id)).length,s2:pa.filter(p=>!MT.pm.has(p.id)).length,com:sum(a,x=>x.com)}}).sort((a,b)=>b.m-a.m);
- $('tPSs').innerHTML='<thead><tr><th>Sucursal Payscan</th><th>Sucursal ParkingApp</th><th class="n">Payscan</th><th class="n">$ Payscan</th>'+(hasPA?'<th class="n">ParkingApp</th><th class="n">$ ParkingApp</th><th class="n">Diferencia</th><th class="n">Sin ParkingApp</th><th class="n">Sin Payscan</th>':'')+'<th class="n">Comisión</th></tr></thead><tbody>'+
-  bs.map(b=>'<tr><td>'+esc(b.k)+'</td><td>'+esc(b.ps2||'—')+'</td><td class="n">'+num(b.n)+'</td><td class="n">'+clp(b.m)+'</td>'+(hasPA?(b.ps2?'<td class="n">'+num(b.pn)+'</td><td class="n">'+clp(b.pm)+'</td>'+cell(b.m-b.pm)+'<td class="n">'+num(b.s1)+'</td><td class="n">'+num(b.s2)+'</td>':'<td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td>'):'')+'<td class="n">'+clp(b.com)+'</td></tr>').join('')+
-  '<tr class="tot"><td>TOTAL</td><td></td><td class="n">'+num(A.length)+'</td><td class="n">'+clp(aM)+'</td>'+(hasPA?'<td class="n">'+num(PA.length)+'</td><td class="n">'+clp(paM)+'</td>'+cell(D0)+'<td class="n">'+num(sinPA.length)+'</td><td class="n">'+num(sinPS.length)+'</td>':'')+'<td class="n">'+clp(sum(A,x=>x.com))+'</td></tr></tbody>';
+ $('tPSs').innerHTML='<thead><tr><th>Sucursal Payscan</th><th>Sucursal ParkingApp</th><th class="n">Payscan</th><th class="n">$ Payscan</th>'+(hasPA?'<th class="n">ParkingApp</th><th class="n">$ ParkingApp</th><th class="n">Diferencia</th><th class="n">Sin ParkingApp</th><th class="n">Sin Payscan</th>':'')+'</tr></thead><tbody>'+
+  bs.map(b=>'<tr><td>'+esc(b.k)+'</td><td>'+esc(b.ps2||'—')+'</td><td class="n">'+num(b.n)+'</td><td class="n">'+clp(b.m)+'</td>'+(hasPA?(b.ps2?'<td class="n">'+num(b.pn)+'</td><td class="n">'+clp(b.pm)+'</td>'+cell(b.m-b.pm)+'<td class="n">'+num(b.s1)+'</td><td class="n">'+num(b.s2)+'</td>':'<td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td>'):'')+'</tr>').join('')+
+  '<tr class="tot"><td>TOTAL</td><td></td><td class="n">'+num(A.length)+'</td><td class="n">'+clp(aM)+'</td>'+(hasPA?'<td class="n">'+num(PA.length)+'</td><td class="n">'+clp(paM)+'</td>'+cell(D0)+'<td class="n">'+num(sinPA.length)+'</td><td class="n">'+num(sinPS.length)+'</td>':'')+'</tr></tbody>';
  const AD=hasPA?AM:A;
  const days=[...new Set(AD.map(x=>ymd(x.f)).concat(PA.map(p=>ymd(p.f))))].filter(Boolean).sort();
  const bd=days.map(d=>{const a=AD.filter(x=>ymd(x.f)===d),pa=PA.filter(p=>ymd(p.f)===d);return{d,n:a.length,m:sum(a,x=>x.monto),pn:pa.length,pm:sum(pa,p=>p.monto)}});
@@ -407,9 +415,9 @@ function renderPS(de,ha,fs,inF){
   '<tr class="tot"><td>TOTAL</td><td class="n">'+num(AD.length)+'</td><td class="n">'+clp(sum(AD,x=>x.monto))+'</td>'+(hasPA?'<td class="n">'+num(PA.length)+'</td><td class="n">'+clp(paM)+'</td>'+cell(D0):'')+'</tr></tbody>';
  $('psDayH').textContent=hasPA&&noMap.length?'Por día (solo sucursales cruzadas)':'Por día';
  const bu=[...grp(S,x=>x.suc+'|'+x.ubic).entries()].map(([k,a])=>{const ap=a.filter(x=>x.res==='APPROVED');return{suc:a[0].suc,u:a[0].ubic,pos:a[0].pos,n:ap.length,m:sum(ap,x=>x.monto),na:a.length-ap.length,com:sum(ap,x=>x.com)}}).sort((a,b)=>a.suc.localeCompare(b.suc)||b.m-a.m);
- $('tPSu').innerHTML='<thead><tr><th>Sucursal</th><th>Ubicación</th><th>Serial POS</th><th class="n">Aprobadas</th><th class="n">$ Aprobado</th><th class="n">No aprobadas</th><th class="n">Comisión</th></tr></thead><tbody>'+
-  bu.map(b=>'<tr><td>'+esc(b.suc)+'</td><td>'+esc(b.u)+'</td><td>'+esc(b.pos)+'</td><td class="n">'+num(b.n)+'</td><td class="n">'+clp(b.m)+'</td><td class="n">'+num(b.na)+'</td><td class="n">'+clp(b.com)+'</td></tr>').join('')+
-  '<tr class="tot"><td>TOTAL</td><td></td><td></td><td class="n">'+num(A.length)+'</td><td class="n">'+clp(aM)+'</td><td class="n">'+num(NA.length)+'</td><td class="n">'+clp(sum(A,x=>x.com))+'</td></tr></tbody>';
+ $('tPSu').innerHTML='<thead><tr><th>Sucursal</th><th>Ubicación</th><th>Serial POS</th><th class="n">Aprobadas</th><th class="n">$ Aprobado</th><th class="n">No aprobadas</th></tr></thead><tbody>'+
+  bu.map(b=>'<tr><td>'+esc(b.suc)+'</td><td>'+esc(b.u)+'</td><td>'+esc(b.pos)+'</td><td class="n">'+num(b.n)+'</td><td class="n">'+clp(b.m)+'</td><td class="n">'+num(b.na)+'</td></tr>').join('')+
+  '<tr class="tot"><td>TOTAL</td><td></td><td></td><td class="n">'+num(A.length)+'</td><td class="n">'+clp(aM)+'</td><td class="n">'+num(NA.length)+'</td></tr></tbody>';
  const psT=a=>'<table class="stack"><thead><tr><th>Fecha</th><th>Sucursal</th><th>Ubicación</th><th class="n">Monto</th><th>Autorización</th><th>Tarjeta</th><th>Resultado</th></tr></thead><tbody>'+a.slice(0,300).map(x=>'<tr><td>'+dmyh(x.f)+'</td><td>'+esc(x.suc)+'</td><td>'+esc(x.ubic)+'</td><td class="n">'+clp(x.monto)+'</td><td>'+esc(x.auth)+'</td><td>'+esc(x.marca+' '+x.l4)+'</td><td>'+esc(x.res)+'</td></tr>').join('')+'</tbody></table>'+(a.length>300?'<p class="note">Se muestran 300 de '+num(a.length)+'; el Excel trae todas.</p>':'');
  const paT=a=>'<table class="stack"><thead><tr><th>Fecha</th><th>Sucursal</th><th>Dispositivo</th><th>Patente</th><th class="n">Monto</th><th>Autorización</th><th>Tarjeta</th></tr></thead><tbody>'+a.slice(0,300).map(p=>'<tr><td>'+dmyh(p.f)+'</td><td>'+esc(p.suc)+'</td><td>'+esc(p.dev)+'</td><td>'+esc(p.pat)+'</td><td class="n">'+clp(p.monto)+'</td><td>'+esc(p.auth)+'</td><td>'+esc(p.nro)+'</td></tr>').join('')+'</tbody></table>'+(a.length>300?'<p class="note">Se muestran 300 de '+num(a.length)+'; el Excel trae todas.</p>':'');
  const dfT='<table class="stack"><thead><tr><th>Fecha Payscan</th><th>Sucursal</th><th>Ubicación</th><th>Autorización</th><th class="n">$ Payscan</th><th class="n">$ ParkingApp</th><th>Dispositivo ParkingApp</th></tr></thead><tbody>'+dif.map(x=>{const p=MT.psm.get(x.id);return'<tr><td>'+dmyh(x.f)+'</td><td>'+esc(x.suc)+'</td><td>'+esc(x.ubic)+'</td><td>'+esc(x.auth)+'</td><td class="n">'+clp(x.monto)+'</td><td class="n">'+clp(p.monto)+'</td><td>'+esc(p.dev)+'</td></tr>'}).join('')+'</tbody></table>';
@@ -418,7 +426,7 @@ function renderPS(de,ha,fs,inF){
   blk('Pagos con tarjeta en ParkingApp sin transacción en Payscan','Solo de los equipos que pasan por Payscan. Puede ser un pago registrado sin cobro real en el banco.',sinPS.length,paT(sinPS))+
   blk('Monto distinto entre Payscan y ParkingApp','Misma autorización y tarjeta, pero con montos diferentes.',dif.length,dfT):'')+
   blk('No aprobadas en Payscan','Rechazadas, canceladas o reversadas. No suman en el total aprobado.',NA.length,psT(NA));
- return{A,NA,PA,sinPA,sinPS,dif,bs,bd,bu,hasPA};
+ return{A,NA,PA,sinPA,sinPS,dif,bs,bd,bu,hasPA,AM,amM,paM,D0,okN};
 }
 
 function toXlsx(){
@@ -433,9 +441,9 @@ function toXlsx(){
  add('Alertas',[['Alerta','Fecha','ID pago / Código','Transacción','Patente','Dispositivo / Emisor','Monto','Medio','Folio'],...L.A.flatMap(a=>a.des?a.des.map(d=>[a.t,dmyh(d.fu),d.cod,d.tx,'',d.por,'','','']):a.rows.map(p=>[a.t,dmyh(p.f),p.id,p.tx,p.pat,p.dev,p.monto,p.medio,p.folio]))]);
  add('Pagos (filtro)',[['ID','ID transacción','Sucursal','Patente','Dispositivo','Fecha','Minutos','Subtotal','Redondeo','Descuento','Monto','Medio de pago','Tipo tarjeta','Folio','Estado SII','Tipo de cobro','Cupón'],...L.P.map(p=>[p.id,p.tx,p.suc,p.pat,p.dev,dmyh(p.f),p.min,p.sub,p.red,p.desc,p.monto,p.medio,p.tarj,p.folio,p.sii,p.cobro,p.cupon])]);
  if(L.ps){const Q=L.ps;
-  add('Payscan por sucursal',[['Sucursal Payscan','Sucursal ParkingApp','Trans. Payscan','$ Payscan','Trans. ParkingApp','$ ParkingApp','Diferencia','Sin ParkingApp','Sin Payscan','Comisión'],...Q.bs.map(b=>[b.k,b.ps2,b.n,b.m,b.pn,b.pm,b.m-b.pm,b.s1,b.s2,b.com])]);
+  add('Payscan por sucursal',[['Sucursal Payscan','Sucursal ParkingApp','Trans. Payscan','$ Payscan','Trans. ParkingApp','$ ParkingApp','Diferencia','Sin ParkingApp','Sin Payscan'],...Q.bs.map(b=>[b.k,b.ps2,b.n,b.m,b.pn,b.pm,b.m-b.pm,b.s1,b.s2])]);
   add('Payscan por día',[['Día','Trans. Payscan','$ Payscan','Trans. ParkingApp','$ ParkingApp','Diferencia'],...Q.bd.map(b=>[dmy(D(b.d.split('-').reverse().join('-'))),b.n,b.m,b.pn,b.pm,b.m-b.pm])]);
-  add('Payscan por equipo',[['Sucursal','Ubicación','Serial POS','Aprobadas','$ Aprobado','No aprobadas','Comisión'],...Q.bu.map(b=>[b.suc,b.u,b.pos,b.n,b.m,b.na,b.com])]);
+  add('Payscan por equipo',[['Sucursal','Ubicación','Serial POS','Aprobadas','$ Aprobado','No aprobadas'],...Q.bu.map(b=>[b.suc,b.u,b.pos,b.n,b.m,b.na])]);
   const ps=x=>[dmyh(x.f),x.suc,x.ubic,x.pos,x.monto,x.auth,x.marca,x.l4,x.res];const psH=['Fecha','Sucursal','Ubicación','Serial POS','Monto','Autorización','Marca','Últimos 4','Resultado'];
   if(Q.hasPA){add('Payscan sin ParkingApp',[psH,...Q.sinPA.map(ps)]);
    add('ParkingApp sin Payscan',[['Fecha','Sucursal','Dispositivo','Patente','Monto','Autorización','Tarjeta','ID pago'],...Q.sinPS.map(p=>[dmyh(p.f),p.suc,p.dev,p.pat,p.monto,p.auth,p.nro,p.id])]);
