@@ -175,8 +175,14 @@ td.neg{color:var(--acc);font-weight:600}td.pos{color:var(--ok);font-weight:600}
 .hl{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:3px;font-size:11px;color:var(--mut);text-align:center}
 .note{font-size:14px;color:var(--mut);margin:8px 0 0}
 </style>
+ <section class="pa" id="sMes">
+  <h2>Por mes</h2>
+  <div class="rows" id="mesB" style="margin-bottom:14px"></div>
+  <div class="scroll"><table id="tMes" class="stack"></table></div>
+  <p class="note">Efectivo y tarjeta según el medio de pago de cada pago (KLAP aparte). Variación = respecto del mes anterior.</p>
+ </section>
  <section class="two pa">
-  <div><h2>Recaudación por día</h2><div class="rows" id="dias"></div></div>
+  <div><h2>Recaudación por día</h2><div class="rows" id="dias" style="max-height:480px;overflow-y:auto;padding-right:6px"></div></div>
   <div><h2>Pagos por hora</h2><div class="hrs" id="hrs"></div><div class="hl" id="hl"></div><p class="note" id="hnote"></p></div>
  </section>
 
@@ -252,12 +258,9 @@ const PSD=(f,h)=>{let d=null;if(typeof f==='number')d=D(f);else{const m=cl(f).ma
 const EXCL=p=>/rpay/i.test(p.dev+' '+p.op);
 const OK=p=>!p.estado||/exitoso/i.test(p.estado);
 
-function readFile(f){return f.arrayBuffer().then(buf=>{
- const wb=XLSX.read(buf,{type:'array',cellDates:false});
+function ingest(rows){
  let tipo='desconocido',n=0;
- for(const sn of wb.SheetNames){
-  const rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{defval:null,raw:true});
-  if(!rows.length)continue;
+ if(!rows.length)return{tipo,n};
   const h=Object.keys(rows[0]).map(cl);
   const k=o=>{const r={};for(const key in o)r[cl(key)]=o[key];return r};
   if(h.includes('Monto')&&h.includes('Medio de pago')){tipo='Pagos';
@@ -283,9 +286,60 @@ function readFile(f){return f.arrayBuffer().then(buf=>{
     PS.set(id,{id,suc:cl(o['Sucursal'])||'(sin sucursal)',sucId:cl(o['ID sucursal']),ubic:cl(o['Ubicacion'])||cl(o['Serial pos']),pos:cl(o['Serial pos']),f:PSD(o['Fecha'],o['Hora']),
      res:cl(o['Resultado transaccion']).toUpperCase(),monto:N(o['Total transaccion']),auth:AU(o['Codigo de autorizacion']),l4:L4(l4k?o[l4k]:''),marca:cl(o['Marca tarjeta']),met:cl(o['Metodo de pago']),com:N(o['Total comision']),adq:cl(o['Adquirente'])});n++}
   }
+ return{tipo,n};
+}
+// Lector por partes para .xlsx muy grandes (sin cargar todo en memoria de una vez)
+async function zipEntries(f){
+ const tail=new DataView(await f.slice(Math.max(0,f.size-66000)).arrayBuffer());
+ let e=-1;for(let i=tail.byteLength-22;i>=0;i--)if(tail.getUint32(i,true)===0x06054b50){e=i;break}
+ if(e<0)throw new Error('zip');
+ const cdSize=tail.getUint32(e+12,true),cdOff=tail.getUint32(e+16,true);
+ const cd=new DataView(await f.slice(cdOff,cdOff+cdSize).arrayBuffer());const out=[];let p=0;const td=new TextDecoder();
+ while(p+46<=cd.byteLength&&cd.getUint32(p,true)===0x02014b50){const m=cd.getUint16(p+10,true),cs=cd.getUint32(p+20,true),nl=cd.getUint16(p+28,true),xl=cd.getUint16(p+30,true),cl2=cd.getUint16(p+32,true),lo=cd.getUint32(p+42,true);
+  out.push({name:td.decode(new Uint8Array(cd.buffer,cd.byteOffset+p+46,nl)),m,cs,lo});p+=46+nl+xl+cl2}
+ return out;
+}
+async function entryStream(f,en){
+ const h=new DataView(await f.slice(en.lo,en.lo+30).arrayBuffer());const start=en.lo+30+h.getUint16(26,true)+h.getUint16(28,true);
+ let st=f.slice(start,start+en.cs).stream();if(en.m===8)st=st.pipeThrough(new DecompressionStream('deflate-raw'));
+ return st.pipeThrough(new TextDecoderStream());
+}
+const XE=t=>t.indexOf('&')<0?t:t.replace(/&(#x?[0-9a-f]+|amp|lt|gt|quot|apos);/gi,(m,c)=>c[0]==='#'?String.fromCodePoint(c[1]==='x'||c[1]==='X'?parseInt(c.slice(2),16):parseInt(c.slice(1),10)):{amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"}[c.toLowerCase()]);
+const colIx=r=>{let n=0;for(const ch of r){const c=ch.charCodeAt(0);if(c<65||c>90)break;n=n*26+c-64}return n-1};
+async function readBig(f,onBatch){
+ const ents=await zipEntries(f);
+ const sh=ents.filter(e=>/^xl\/worksheets\/sheet\d+\.xml$/.test(e.name)).sort((a,b)=>parseInt(a.name.match(/\d+/))-parseInt(b.name.match(/\d+/)))[0];
+ if(!sh)throw new Error('sin hoja');
+ let SS=[];const sse=ents.find(e=>e.name==='xl/sharedStrings.xml');
+ if(sse){const r=(await entryStream(f,sse)).getReader();let t='';for(;;){const {done,value}=await r.read();if(done)break;t+=value}
+  SS=[...t.matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m=>XE([...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x=>x[1]).join('')))}
+ const rd=(await entryStream(f,sh)).getReader();let buf='',H=null,batch=[],total=0;
+ const cellRe=/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
+ const parseRow=x=>{const a=[];let m;cellRe.lastIndex=0;while((m=cellRe.exec(x))){const at=m[1],inner=m[2]||'';const r=/\br="([A-Z]+)/.exec(at);const ix=r?colIx(r[1]):a.length;const t=(/\bt="([^"]+)"/.exec(at)||[])[1];let v=null;
+   if(t==='inlineStr'){v=XE([...inner.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(y=>y[1]).join(''))}else{const vm=/<v>([\s\S]*?)<\/v>/.exec(inner);if(vm){const raw=vm[1];v=t==='s'?SS[+raw]:t==='str'||t==='e'?XE(raw):t==='b'?raw==='1':(isNaN(+raw)?XE(raw):+raw)}}
+   a[ix]=v===''?null:v}return a};
+ for(;;){const {done,value}=await rd.read();if(value)buf+=value;
+  let e;while((e=buf.indexOf('</row>'))>=0){const s0=buf.lastIndexOf('<row',e);const rowX=buf.slice(s0,e);buf=buf.slice(e+6);const a=parseRow(rowX);
+   if(!H){H=a.map(x=>x==null?'':String(x));continue}
+   const o={};for(let i=0;i<H.length;i++)if(H[i])o[H[i]]=a[i]===undefined?null:a[i];batch.push(o);
+   if(batch.length>=5000){total+=batch.length;await onBatch(batch,total);batch=[]}}
+  if(done)break}
+ if(batch.length){total+=batch.length;await onBatch(batch,total)}
+ return total;
+}
+async function readFile(f){
+ const big=/\.xlsx$/i.test(f.name)&&f.size>12e6&&typeof DecompressionStream!=='undefined';
+ let tipo='desconocido',n=0;
+ if(!big){
+  const wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:false});
+  for(const sn of wb.SheetNames){const r=ingest(XLSX.utils.sheet_to_json(wb.Sheets[sn],{defval:null,raw:true}));if(r.tipo!=='desconocido'){tipo=r.tipo;n+=r.n}}
+ }
+ if(tipo==='desconocido'&&/\.xlsx$/i.test(f.name)&&typeof DecompressionStream!=='undefined'){
+  $('msg').textContent='Leyendo '+f.name+' (archivo grande, por partes)…';
+  await readBig(f,async(b,tot)=>{const r=ingest(b);if(r.tipo!=='desconocido')tipo=r.tipo;n+=r.n;$('msg').textContent='Leyendo '+f.name+'… '+num(tot)+' filas';await new Promise(z=>setTimeout(z,0))});
  }
  FILES.push({name:f.name,tipo,n});
-})}
+}
 
 function match(){
  const idx=new Map();
@@ -376,6 +430,19 @@ function render(){
   ['Pagos en $0',num(cero)],['Patentes liberadas',num(lib.length)],['Descuentos otorgados',clp(sum(P,p=>p.desc))],['Redondeo a favor cliente',clp(sum(P,p=>p.red))]];
  $('kpi').innerHTML=K.map(k=>'<div'+(k[2]===1?' class="big"':k[2]===2?' class="mid"':k[2]===3?' class="bad"':k[2]===4?' class="good"':'')+'><b>'+esc(k[1])+'</b><span>'+esc(k[0])+'</span></div>').join('');
 
+ {const MN=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+  const isK2=p=>/klap/i.test(p.dev+' '+p.op);
+  const ms=[...grp(P,p=>ymd(p.f).slice(0,7)).entries()].filter(e=>e[0]).sort();
+  const MR=ms.map(([k,a])=>{const ef=a.filter(p=>!isK2(p)&&/efect/i.test(p.medio)),tj=a.filter(p=>!isK2(p)&&/tarj/i.test(p.medio)),kl=a.filter(isK2),d=new Set(a.map(p=>ymd(p.f))).size;
+   return{k,l:MN[+k.slice(5)-1]+'-'+k.slice(0,4),n:a.length,nc:a.filter(p=>p.monto>0).length,ef:sum(ef,p=>p.monto),tj:sum(tj,p=>p.monto),kl:sum(kl,p=>p.monto),m:sum(a,p=>p.monto),ds:sum(a,p=>p.desc),d}});
+  $('sMes').classList.toggle('hide',MR.length<2||!PAG.size);
+  bars('mesB',MR.map(r=>({k:r.l,v:r.m})),i=>clp(i.v));
+  const vr=(a,b)=>b?'<td class="n'+(a<b?' neg':'')+'">'+(a>=b?'+':'')+((a-b)/b*100).toFixed(1).replace('.',',')+'%</td>':'<td class="n">—</td>';
+  const MT2={l:'TOTAL',n:sum(MR,r=>r.n),nc:sum(MR,r=>r.nc),ef:sum(MR,r=>r.ef),tj:sum(MR,r=>r.tj),kl:sum(MR,r=>r.kl),m:sum(MR,r=>r.m),ds:sum(MR,r=>r.ds),d:sum(MR,r=>r.d)};
+  const mr=(r,prev,b)=>'<tr'+(b?' class="tot"':'')+'><td>'+r.l+'</td><td class="n">'+num(r.n)+'</td><td class="n">'+num(r.nc)+'</td><td class="n">'+clp(r.ef)+'</td><td class="n">'+clp(r.tj)+'</td><td class="n">'+clp(r.kl)+'</td><td class="n">'+clp(r.m)+'</td><td class="n">'+clp(r.d?r.m/r.d:0)+'</td><td class="n">'+clp(r.ds)+'</td>'+(b?'<td></td>':vr(r.m,prev?prev.m:0))+'</tr>';
+  $('tMes').innerHTML='<thead><tr><th>Mes</th><th class="n">Pagos</th><th class="n">Con cobro</th><th class="n">$ Efectivo</th><th class="n">$ Tarjeta</th><th class="n">$ KLAP</th><th class="n">$ Total</th><th class="n">Promedio diario</th><th class="n">$ Descuentos</th><th class="n">Variación</th></tr></thead><tbody>'+
+   MR.map((r,i)=>mr(r,MR[i-1])).join('')+mr(MT2,null,1)+'</tbody>';
+  window._MR={MR,MT2};}
  bars('dias',dias.map(([k,a])=>({k:dmy(D(k.split('-').reverse().join('-'))),v:sum(a,p=>p.monto),n:a.length})),i=>clp(i.v));
  const H=Array.from({length:24},(_,h)=>P.filter(p=>p.f&&p.f.getHours()===h).length),hm=Math.max(1,...H),pk=H.indexOf(Math.max(...H));
  $('hrs').innerHTML=H.map((v,h)=>'<i'+(h===pk?' class="pk"':'')+' title="'+h+':00 · '+v+' pagos" style="height:'+(v/hm*100)+'%"></i>').join('');
@@ -502,7 +569,8 @@ function renderPS(de,ha,fs,inF){
   '<tr class="tot"><td>TOTAL</td><td></td><td class="n">'+num(PA.length)+'</td><td class="n">'+clp(paM)+'</td><td class="n">'+num(A.length)+'</td><td class="n">'+clp(aM)+'</td>'+(hasPA?ce(efM):'<td class="n">—</td>')+'</tr></tbody>';
  const AD=hasPA?AM:A;
  const days=[...new Set(AD.map(x=>ymd(x.f)).concat(PA.map(p=>ymd(p.f))))].filter(Boolean).sort();
- const bd=days.map(d=>{const a=AD.filter(x=>ymd(x.f)===d),pa=PA.filter(p=>ymd(p.f)===d);return{d,n:a.length,m:sum(a,x=>x.monto),pn:pa.length,pm:sum(pa,p=>p.monto)}});
+ const ADg=grp(AD,x=>ymd(x.f)),PAg=grp(PA,p=>ymd(p.f));
+ const bd=days.map(d=>{const a=ADg.get(d)||[],pa=PAg.get(d)||[];return{d,n:a.length,m:sum(a,x=>x.monto),pn:pa.length,pm:sum(pa,p=>p.monto)}});
  $('psDayH').textContent=hasPA?'Por día'+(noMap.length?' (solo sucursales con ParkingApp)':''):'Por día';
  $('tPSd').innerHTML='<thead><tr><th>Día</th>'+(hasPA?'<th class="n">Pagos ParkingApp</th><th class="n">$ Total ParkingApp</th>':'')+'<th class="n">Trans. Payscan</th><th class="n">$ Tarjeta (Payscan)</th>'+(hasPA?'<th class="n">$ Efectivo calculado</th>':'')+'</tr></thead><tbody>'+
   bd.map(b=>'<tr><td>'+dmy(D(b.d.split('-').reverse().join('-')))+'</td>'+(hasPA?'<td class="n">'+num(b.pn)+'</td><td class="n">'+clp(b.pm)+'</td>':'')+'<td class="n">'+num(b.n)+'</td><td class="n">'+clp(b.m)+'</td>'+(hasPA?ce(b.pm-b.m):'')+'</tr>').join('')+
@@ -514,7 +582,8 @@ function renderPS(de,ha,fs,inF){
  const eq=[...new Set(A.map(x=>x.suc+'|'+x.ubic))].sort(),multi=new Set(A.map(x=>x.suc)).size>1;
  const eqName=k=>{const [su,u]=k.split('|');return multi?u+' ('+su+')':u};
  const dE=[...new Set(A.map(x=>ymd(x.f)))].filter(Boolean).sort();
- const pv=dE.map(d=>{const a=A.filter(x=>ymd(x.f)===d);return{d,c:eq.map(k=>{const b=a.filter(x=>x.suc+'|'+x.ubic===k);return{n:b.length,m:sum(b,x=>x.monto)}}),n:a.length,m:sum(a,x=>x.monto)}});
+ const Ag=grp(A,x=>ymd(x.f));
+ const pv=dE.map(d=>{const a=Ag.get(d)||[];return{d,c:eq.map(k=>{const b=a.filter(x=>x.suc+'|'+x.ubic===k);return{n:b.length,m:sum(b,x=>x.monto)}}),n:a.length,m:sum(a,x=>x.monto)}});
  const ec=c=>'<td class="n">'+clp(c.m)+'<br><small style="color:var(--mut)">'+num(c.n)+' trans.</small></td>';
  $('tPSe').innerHTML='<thead><tr><th>Día</th>'+eq.map(k=>'<th class="n">'+esc(eqName(k))+'</th>').join('')+'<th class="n">Total</th></tr></thead><tbody>'+
   pv.map(r=>'<tr><td>'+dmy(D(r.d.split('-').reverse().join('-')))+'</td>'+r.c.map(ec).join('')+ec(r)+'</tr>').join('')+
@@ -544,8 +613,9 @@ function renderTX(de,ha,fs){
   ['Patentes liberadas',num(LIB.length),''],['Estadía promedio · mediana '+hm(med),hm(mins.length?sum(mins,m=>m)/mins.length:0),''],['Ticket promedio (con cobro)',clp(cob.length?cM/cob.length:0),''],['Redondeo',clp(sum(C,t=>t.red)),'']];
  $('kTX').innerHTML=K.map(k=>'<div class="'+k[2]+'"><b>'+esc(k[1])+'</b><span>'+esc(k[0])+'</span></div>').join('');
  const days=[...new Set(T.map(dk))].filter(Boolean).sort();
- const bd=days.map(d=>{const a=T.filter(t=>dk(t)===d),c=a.filter(t=>t.est==='Cerrado'),ad=a.filter(t=>/administrativo/i.test(t.est)),cc=c.filter(t=>t.cob>0);
-  return{d,ent:[...TX.values()].filter(t=>ymd(t.fe)===d&&(!fs||t.suc===fs)).length,sal:a.filter(t=>t.fs).length,n:cc.length,ef:sum(cc.filter(t=>t.mp==='Efectivo'),t=>t.cob),tj:sum(cc.filter(t=>t.mp==='Tarjeta'),t=>t.cob),m:sum(c,t=>t.cob),ds:sum(a,t=>t.desc),adm:ad.length,sal2:sum(ad,t=>t.saldo)}});
+ const TD=grp(T,dk),ENT=new Map();for(const t of TX.values())if(!fs||t.suc===fs){const k=ymd(t.fe);ENT.set(k,(ENT.get(k)||0)+1)}
+ const bd=days.map(d=>{const a=TD.get(d)||[],c=a.filter(t=>t.est==='Cerrado'),ad=a.filter(t=>/administrativo/i.test(t.est)),cc=c.filter(t=>t.cob>0);
+  return{d,ent:ENT.get(d)||0,sal:a.filter(t=>t.fs).length,n:cc.length,ef:sum(cc.filter(t=>t.mp==='Efectivo'),t=>t.cob),tj:sum(cc.filter(t=>t.mp==='Tarjeta'),t=>t.cob),m:sum(c,t=>t.cob),ds:sum(a,t=>t.desc),adm:ad.length,sal2:sum(ad,t=>t.saldo)}});
  const tr=(r,b)=>'<tr'+(b?' class="tot"':'')+'><td>'+r.l+'</td><td class="n">'+num(r.ent)+'</td><td class="n">'+num(r.sal)+'</td><td class="n">'+num(r.n)+'</td><td class="n">'+clp(r.ef)+'</td><td class="n">'+clp(r.tj)+'</td><td class="n">'+clp(r.m)+'</td><td class="n">'+clp(r.ds)+'</td><td class="n">'+num(r.adm)+'</td><td class="n">'+clp(r.sal2)+'</td></tr>';
  const tot={l:'TOTAL'};['ent','sal','n','ef','tj','m','ds','adm','sal2'].forEach(k=>tot[k]=sum(bd,r=>r[k]));
  $('tTXd').innerHTML='<thead><tr><th>Día</th><th class="n">Entradas</th><th class="n">Salidas</th><th class="n">Con cobro</th><th class="n">$ Efectivo</th><th class="n">$ Tarjeta</th><th class="n">$ Cobrado</th><th class="n">$ Descuentos</th><th class="n">Cierres adm.</th><th class="n">$ Saldo adm.</th></tr></thead><tbody>'+
@@ -577,7 +647,7 @@ function renderTX(de,ha,fs){
  let XR=null;
  if(PAG.size){
   const tSuc=new Set([...TX.values()].map(t=>t.suc));
-  const PG=[...PAG.values()].filter(p=>OK(p)&&p.monto>0&&tSuc.has(p.suc));
+  const PG=[...PAG.values()].filter(p=>OK(p)&&!EXCL(p)&&p.monto>0&&tSuc.has(p.suc));
   const byT=new Map();for(const p of PG){if(!p.tx)continue;if(!byT.has(p.tx))byT.set(p.tx,[]);byT.get(p.tx).push(p)}
   const mpP=p=>/tarj/i.test(p.medio)?'Tarjeta':/efect/i.test(p.medio)?'Efectivo':p.medio;
   const rows=T.map(t=>{const ps=byT.get(t.id)||[];return{t,ps,pm:sum(ps,p=>p.monto)}});
@@ -593,7 +663,8 @@ function renderTX(de,ha,fs){
    ['Con cobro y sin pago',num(sinP.length)+' · '+clp(sum(sinP,r=>r.t.cob)),sinP.length?'bad':'good'],['Monto distinto',num(dif.length),dif.length?'bad':'good'],
    ['Pago en transacción sin cobro',num(sinCob.length)+' · '+clp(sum(sinCob,r=>r.pm)),sinCob.length?'bad':'good'],['Pagos sin transacción en el archivo',num(huer.length)+' · '+clp(sum(huer,p=>p.monto)),huer.length?'bad':'good'],
    ['Medio de pago distinto',num(mpd.length),mpd.length?'bad':'good']].map(k=>'<div class="'+k[2]+'"><b>'+esc(k[1])+'</b><span>'+esc(k[0])+'</span></div>').join('');
-  const xd=days.map(d=>{const a=rows.filter(r=>dk(r.t)===d),c=a.filter(r=>r.t.est==='Cerrado'&&r.t.cob>0),h=huer.filter(p=>ymd(p.f)===d),pp=a.flatMap(r=>r.ps).concat(h);
+  const RD=grp(rows,r=>dk(r.t)),HD=grp(huer,p=>ymd(p.f));
+  const xd=days.map(d=>{const a=RD.get(d)||[],c=a.filter(r=>r.t.est==='Cerrado'&&r.t.cob>0),h=HD.get(d)||[],pp=a.flatMap(r=>r.ps).concat(h);
    return{d,te:sum(c.filter(r=>r.t.mp==='Efectivo'),r=>r.t.cob),pe:sum(pp.filter(p=>mpP(p)==='Efectivo'),p=>p.monto),tt:sum(c.filter(r=>r.t.mp==='Tarjeta'),r=>r.t.cob),pt:sum(pp.filter(p=>mpP(p)==='Tarjeta'),p=>p.monto),tm:sum(c,r=>r.t.cob),pm:sum(pp,p=>p.monto)}});
   const xt={};['te','pe','tt','pt','tm','pm'].forEach(k=>xt[k]=sum(xd,r=>r[k]));
   const dc=v=>'<td class="n'+(v?' neg':'')+'">'+(v>0?'+':'')+clp(v).replace('$-','-$')+'</td>';
@@ -625,7 +696,7 @@ function renderTX(de,ha,fs){
  bars('lprR',LC.map(k=>({k,v:T.filter(t=>t.lc===k).length})).filter(x=>x.v),i=>num(i.v)+' · '+pct(i.v,T.length));
  const bm=[...grp(T,t=>t.ing).entries()].map(([k,a])=>{const b=a.filter(t=>t.lprE&&t.lprS);return{k,n:a.length,b:b.length,ok:b.filter(t=>t.lc==='Coinciden').length,c:b.filter(t=>t.lc.startsWith('Casi')).length,d:b.filter(t=>t.lc==='Distinta').length}}).sort((a,b)=>b.n-a.n);
  $('lprM').innerHTML='<thead><tr><th>Método</th><th class="n">Vehículos</th><th class="n">Ambas lecturas</th><th class="n">Coinciden</th><th class="n">Casi</th><th class="n">Distinta</th></tr></thead><tbody>'+bm.map(r=>'<tr><td>'+esc(r.k)+'</td><td class="n">'+num(r.n)+'</td><td class="n">'+num(r.b)+'</td><td class="n">'+num(r.ok)+' · '+pct(r.ok,r.b)+'</td><td class="n">'+num(r.c)+'</td><td class="n">'+num(r.d)+'</td></tr>').join('')+'</tbody>';
- const ld=days.map(d=>{const a=T.filter(t=>dk(t)===d),b=a.filter(t=>t.lprE&&t.lprS);return{d,n:a.length,e:a.filter(t=>t.lprE).length,s:a.filter(t=>t.lprS).length,b:b.length,ok:b.filter(t=>t.lc==='Coinciden').length,c:b.filter(t=>t.lc.startsWith('Casi')).length,x:b.filter(t=>t.lc==='Distinta').length}});
+ const ld=days.map(d=>{const a=TD.get(d)||[],b=a.filter(t=>t.lprE&&t.lprS);return{d,n:a.length,e:a.filter(t=>t.lprE).length,s:a.filter(t=>t.lprS).length,b:b.length,ok:b.filter(t=>t.lc==='Coinciden').length,c:b.filter(t=>t.lc.startsWith('Casi')).length,x:b.filter(t=>t.lc==='Distinta').length}});
  const lt={n:T.length,e:T.filter(t=>t.lprE).length,s:T.filter(t=>t.lprS).length,b:both.length,ok:okL.length,c:casi.length,x:dist.length};
  const lr=(l,r,b)=>'<tr'+(b?' class="tot"':'')+'><td>'+l+'</td><td class="n">'+num(r.n)+'</td><td class="n">'+num(r.e)+'</td><td class="n">'+num(r.s)+'</td><td class="n">'+num(r.b)+'</td><td class="n">'+num(r.ok)+'</td><td class="n">'+pct(r.ok,r.b)+'</td><td class="n">'+num(r.c)+'</td><td class="n">'+num(r.x)+'</td></tr>';
  $('lprD').innerHTML='<thead><tr><th>Día</th><th class="n">Vehículos</th><th class="n">Leída entrada</th><th class="n">Leída salida</th><th class="n">Ambas</th><th class="n">Coinciden</th><th class="n">% match</th><th class="n">Casi</th><th class="n">Distinta</th></tr></thead><tbody>'+
@@ -653,9 +724,12 @@ function renderPat(){
 }
 
 function toXlsx(){
- const L=last,wb=XLSX.utils.book_new(),add=(n,a)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(a),n);
+ const L=last,wb=XLSX.utils.book_new(),MAXR=60000,cut=[];
+ const add=(n,a)=>{if(a.length>MAXR+1){cut.push(n+' ('+num(a.length-1)+' filas)');a=[['Este detalle tiene '+num(a.length-1)+' filas: es demasiado para exportarlo junto con el resto.'],['Para tenerlo, elige un período más corto en «Desde / Hasta» (hasta '+num(MAXR)+' filas) y exporta de nuevo.']]}
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(a),n)};
  add('Resumen',[['Resumen de pagos'],['Filtro',($('fSuc').value||'Todas las sucursales')+' · '+$('fDe').value+' a '+$('fHa').value],['Nota','Solo pagos con estado «Pago Exitoso». Se excluyen los pagos de dispositivos Rpay (ya contabilizados en otros equipos).'],[],['Indicador','Valor'],...L.K.map(k=>[k[0],k[1]]),[],['Archivos cargados'],...FILES.map(f=>[f.name,f.tipo,f.n])]);
  if(PAG.size){
+ if(window._MR&&window._MR.MR.length>1){const {MR,MT2}=window._MR;add('Por mes',[['Mes','Pagos','Con cobro','$ Efectivo','$ Tarjeta','$ KLAP','$ Total','Promedio diario','$ Descuentos'],...MR.concat([MT2]).map(r=>[r.l,r.n,r.nc,r.ef,r.tj,r.kl,r.m,Math.round(r.d?r.m/r.d:0),r.ds])])}
  add('Por día',[['Día','Pagos','Monto'],...L.dias.map(([k,a])=>[dmy(D(k.split('-').reverse().join('-'))),a.length,sum(a,p=>p.monto)])]);
  add('Por hora',[['Hora','Pagos'],...L.H.map((v,h)=>[h+':00',v])]);
  add('Por dispositivo',[['Dispositivo','Sucursal','Pagos','Monto total','Trans. efectivo','$ Efectivo','Trans. tarjeta','$ Tarjeta','En $0'],...L.dev.map(d=>[d.k,d.suc,d.n,d.m,d.ef,d.efm,d.tj,d.tjm,d.c0]),['TOTAL','',...['n','m','ef','efm','tj','tjm','c0'].map(k=>sum(L.dev,d=>d[k]))]]);
@@ -691,14 +765,16 @@ function toXlsx(){
    add('Patentes no coinciden',[['Tipo','ID','Patente','LPR entrada','LPR salida','Entrada','Salida','Método','Cobrado'],...Y.dist.map(t=>['Distinta',t.id,t.pat,t.lprE,t.lprS,dmyh(t.fe),dmyh(t.fs),t.ing,t.cob]),...Y.casi.map(t=>['Casi igual',t.id,t.pat,t.lprE,t.lprS,dmyh(t.fe),dmyh(t.fs),t.ing,t.cob])]);}
   add('Transacciones alertas',[['Alerta','ID','Patente','Entrada','Salida','Minutos','Tipo','Cobrado','Saldo adm.','Reimpresiones'],...X.AL.flatMap(a=>a.rows.map(t=>[a.t,t.id,t.pat,dmyh(t.fe),dmyh(t.fs),t.min,t.tipo,t.cob,t.saldo,t.reimp]))]);
   add('Transacciones (filtro)',[['ID','Patente','Sucursal','Entrada','Salida','Tipo','Método ingreso','Dispositivo salida','Minutos','Subtotal','Descuento','Redondeo','Cobrado','Medio','Estado','Saldo adm.','Descuento nombre','Folio'],...X.T.map(t=>[t.id,t.pat,t.suc,dmyh(t.fe),dmyh(t.fs),t.tipo,t.ing,t.devS,t.min,t.sub,t.desc,t.red,t.cob,t.mp,t.est,t.saldo,t.ndesc,t.folio])]);}
- return XLSX.write(wb,{type:'array',bookType:'xlsx'});
+ window._cut=cut;
+ return XLSX.write(wb,{type:'array',bookType:'xlsx',compression:true});
 }
 
 $('bXls').addEventListener('click',async()=>{
+ $('msg').textContent='Generando Excel…';await new Promise(z=>setTimeout(z,30));
  const name='Resumen pagos '+($('fSuc').value||'todas')+' '+$('fDe').value+' a '+$('fHa').value+'.xlsx';
  const blob=new Blob([toXlsx()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
- if(!window.claude){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);$('msg').textContent='Excel descargado.';return}
- try{const dl=await window.claude.use('downloads');if(!dl)throw{code:'unavailable'};await dl.save({filename:name,data:blob});$('msg').textContent='Excel guardado.'}
+ if(!window.claude){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);$('msg').textContent='Excel descargado.'+(window._cut&&window._cut.length?' Sin detalle fila a fila en: '+window._cut.join(', ')+'.':'');return}
+ try{const dl=await window.claude.use('downloads');if(!dl)throw{code:'unavailable'};await dl.save({filename:name,data:blob});$('msg').textContent='Excel guardado.'+(window._cut&&window._cut.length?' Sin detalle fila a fila en: '+window._cut.join(', ')+'.':'')}
  catch(e){$('msg').textContent=e&&e.code==='declined'?'Descarga cancelada.':'La descarga no está disponible en esta vista; usa «Copiar resumen».'}
 });
 $('bCopy').addEventListener('click',async()=>{
@@ -706,9 +782,10 @@ $('bCopy').addEventListener('click',async()=>{
  try{await navigator.clipboard.writeText(t);$('msg').textContent='Resumen copiado.'}catch(e){$('msg').textContent='No se pudo copiar.'}
 });
 $('bClr').addEventListener('click',()=>{PATU=[];$('qPat').value='';PAG=new Map();DES=new Map();PS=new Map();TX=new Map();MT={psm:new Map(),pm:new Map(),map:new Map(),devs:new Map()};FILES=[];['fDe','fHa'].forEach(i=>$(i).value='');fillFilters();render()});
-$('fSuc').addEventListener('change',()=>{fillDev();render()});
+const later=f=>{$('msg').textContent='Calculando…';setTimeout(f,20)};
+$('fSuc').addEventListener('change',()=>{fillDev();later(render)});
 $('qPat').addEventListener('input',renderPat);
-['fDev','fDe','fHa'].forEach(i=>$(i).addEventListener('change',render));
+['fDev','fDe','fHa'].forEach(i=>$(i).addEventListener('change',()=>later(render)));
 $('fi').addEventListener('change',e=>{load([...e.target.files]);e.target.value=''});
 const dz=$('drop');
 ['dragenter','dragover'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('on')}));
