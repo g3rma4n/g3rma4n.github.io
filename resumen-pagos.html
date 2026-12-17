@@ -129,6 +129,13 @@ td.neg{color:var(--acc);font-weight:600}td.pos{color:var(--ok);font-weight:600}
   <h2 id="txTit">Transacciones (entradas y salidas)</h2>
   <p class="note">Los montos se cuentan por fecha de salida (o de entrada si el vehículo no ha salido). Solo suman las transacciones cerradas.</p>
   <div class="kp" id="kTX"></div>
+  <div id="xP" class="hide">
+   <h3 style="margin-top:22px">Cruce Pagos vs Transacciones</h3>
+   <p class="note">Cada pago exitoso se une a su transacción por «ID transacción». Se compara lo cobrado en la transacción con la suma de sus pagos. Diferencia = Transacciones − Pagos.</p>
+   <div class="kp" id="kX"></div>
+   <h3 style="margin-top:16px">Por día</h3><div class="scroll"><table id="tX" class="stack"></table></div>
+   <div id="aX"></div>
+  </div>
   <h3 style="margin-top:22px">Por día</h3><div class="scroll"><table id="tTXd" class="stack"></table></div>
   <div class="two" style="margin-top:22px">
    <div><h3>Entradas por hora</h3><div class="hrs" id="txH"></div><div class="hl" id="txHl"></div><p class="note" id="txHn"></p></div>
@@ -321,7 +328,7 @@ function fillFilters(){
   s.innerHTML='<option value="">Todas</option>'+pa.map(v=>'<option>'+esc(v)+'</option>').join('')+ps.map(v=>'<option value="ps:'+esc(v)+'">'+esc(v)+' (Payscan)</option>').join('');
   s.value=cur;if(s.value!==cur)s.value=''}
  fillDev();
- const ds=P.map(p=>p.f).concat([...PS.values()].map(x=>x.f),[...TX.values()].map(t=>t.fs||t.fe)).filter(Boolean).sort((a,b)=>a-b);
+ const ds=P.map(p=>p.f).concat([...PS.values()].map(x=>x.f),[...TX.values()].map(t=>t.fs||t.fe),[...DES.values()].flatMap(d=>[d.fc,d.fu])).filter(Boolean).sort((a,b)=>a-b);
  if(ds.length&&!$('fDe').value){$('fDe').value=ymd(ds[0]);$('fHa').value=ymd(ds[ds.length-1])}
  $('files').innerHTML=FILES.map(f=>'<span class="chip">'+esc(f.name)+' · '+esc(f.tipo)+' · '+num(f.n)+' filas</span>').join('');
 }
@@ -391,14 +398,43 @@ function render(){
  const PD=P.filter(p=>p.desc>0||p.cupon||p.ndesc);
  const Dl=[...DES.values()],Du=Dl.filter(d=>d.usado);
  const byCode=new Map();for(const d of Dl)byCode.set(d.cod,d);
- const kd=[['Pagos con descuento',num(PD.length)],['Monto descontado',clp(sum(PD,p=>p.desc))]];
- if(Dl.length)kd.push(['Tickets emitidos (reporte)',num(Dl.length)],['Tickets usados',num(Du.length)+' · '+pct(Du.length,Dl.length)],['Tickets sin usar',num(Dl.length-Du.length)]);
- $('kDesc').innerHTML=kd.map(k=>'<div><b>'+esc(k[1])+'</b><span>'+esc(k[0])+'</span></div>').join('');
+ const CC=new Map();for(const d of Dl){if(!CC.has(d.cod))CC.set(d.cod,{cod:d.cod,por:d.por,fc:d.fc,uses:[]});if(d.usado)CC.get(d.cod).uses.push(d)}
+ for(const c of CC.values())c.uses.sort((a,b)=>(a.fu||0)-(b.fu||0));
+ const inD=x=>{if(!x)return false;const k=ymd(x);return(!de||k>=de)&&(!ha||k<=ha)};
+ const Cl=[...CC.values()],Em=Cl.filter(c=>inD(c.fc)),EmU=Em.filter(c=>c.uses.length),EmP=Em.filter(c=>!c.uses.length),Us=Dl.filter(d=>d.usado&&inD(d.fu));
+ const tU=EmU.map(c=>c.uses[0].fu?(c.uses[0].fu-c.fc)/864e5:-1).filter(x=>x>=0).sort((a,b)=>a-b);
+ const hoy=new Date(),dsu=c=>Math.floor((hoy-c.fc)/864e5),old30=EmP.filter(c=>dsu(c)>30),dupC=Em.filter(c=>c.uses.length>1);
+ const dd1=x=>x.toFixed(1).replace('.',',')+' días';
+ const kd=PD.length?[['Pagos con descuento',num(PD.length),''],['Monto descontado en pagos',clp(sum(PD,p=>p.desc)),'']]:[];
+ if(Cl.length)kd.unshift(['Tickets creados en el período',num(Em.length),'mid'],['Usados (de los creados) · '+pct(EmU.length,Em.length),num(EmU.length),'mid'],['Pendientes por usar (de los creados)',num(EmP.length),EmP.length?'big':'good'],
+  ['Usos registrados en el período (de cualquier fecha de creación)',num(Us.length),''],['Tiempo de creación a uso · mediana'+(tU.length?' (promedio '+dd1(sum(tU,x=>x)/tU.length)+')':''),tU.length?dd1(tU[Math.floor(tU.length/2)]):'—',''],
+  ['Pendientes con más de 30 días',num(old30.length),old30.length?'bad':'good'],['Códigos usados más de una vez',num(dupC.length),dupC.length?'bad':'good']);
+ $('kDesc').innerHTML=kd.map(k=>'<div class="'+k[2]+'"><b>'+esc(k[1])+'</b><span>'+esc(k[0])+'</span></div>').join('');
  const nd=[...grp(PD,p=>p.ndesc||'(sin nombre)').entries()].map(([k,a])=>'<tr><td>'+esc(k)+'</td><td class="n">'+num(a.length)+'</td><td class="n">'+clp(sum(a,p=>p.desc))+'</td></tr>').join('');
- let h=PD.length?'<h3 style="margin-top:20px">Por tipo de descuento</h3><div class="scroll"><table><thead><tr><th>Descuento</th><th class="n">Pagos</th><th class="n">Monto descontado</th></tr></thead><tbody>'+nd+'</tbody></table></div>':'<p class="note">No hay pagos con descuento en el filtro.</p>';
- if(Dl.length){
-  const em=[...grp(Dl,d=>d.por).entries()].map(([k,a])=>{const u=a.filter(d=>d.usado).length;return'<tr><td>'+esc(k)+'</td><td class="n">'+num(a.length)+'</td><td class="n">'+num(u)+'</td><td class="n">'+pct(u,a.length)+'</td></tr>'}).join('');
-  h+='<h3 style="margin-top:20px">Tickets por emisor</h3><div class="scroll"><table><thead><tr><th>Emitido por</th><th class="n">Emitidos</th><th class="n">Usados</th><th class="n">% uso</th></tr></thead><tbody>'+em+'</tbody></table></div>';
+ let h=PD.length?'<h3 style="margin-top:20px">Descuentos aplicados en pagos, por tipo</h3><div class="scroll"><table><thead><tr><th>Descuento</th><th class="n">Pagos</th><th class="n">Monto descontado</th></tr></thead><tbody>'+nd+'</tbody></table></div>':'';
+ let DX=null;
+ if(Cl.length){
+  h+='<p class="note" style="margin-top:14px">Creados y pendientes se cuentan por fecha de creación del ticket dentro del período elegido; «usados ese día» por fecha de uso. Pendiente = creado y todavía sin uso según el reporte cargado.</p>';
+  const dK=[...new Set(Em.map(c=>ymd(c.fc)).concat(Us.map(d=>ymd(d.fu))))].filter(Boolean).sort();
+  const bd=dK.map(d=>{const cr=Em.filter(c=>ymd(c.fc)===d);return{d,cr:cr.length,us:Us.filter(x=>ymd(x.fu)===d).length,cu:cr.filter(c=>c.uses.length).length,cp:cr.filter(c=>!c.uses.length).length}});
+  const bt={cr:Em.length,us:Us.length,cu:EmU.length,cp:EmP.length};
+  const dr=(l,r,b)=>'<tr'+(b?' class="tot"':'')+'><td>'+l+'</td><td class="n">'+num(r.cr)+'</td><td class="n">'+num(r.cu)+'</td><td class="n">'+num(r.cp)+'</td><td class="n">'+pct(r.cu,r.cr)+'</td><td class="n">'+num(r.us)+'</td></tr>';
+  const wrap=(n,html)=>'<details'+(n<=31?' open':'')+'><summary>'+(n<=31?'Ocultar tabla':'Ver tabla ('+num(n)+' filas)')+'</summary>'+html+'</details>';
+  h+='<h3 style="margin-top:20px">Tickets por día</h3>'+wrap(bd.length,'<div class="scroll"><table class="stack"><thead><tr><th>Día</th><th class="n">Creados</th><th class="n">De esos, usados</th><th class="n">De esos, pendientes</th><th class="n">% uso</th><th class="n">Usos ese día</th></tr></thead><tbody>'+
+   bd.map(r=>dr(dmy(D(r.d.split('-').reverse().join('-'))),r)).join('')+dr('TOTAL',bt,1)+'</tbody></table></div>');
+  const lo=[...grp(Em,c=>c.por+'|'+ymd(c.fc)).entries()].map(([k,a])=>{const u=a.filter(c=>c.uses.length),fu=u.map(c=>c.uses[0].fu).filter(Boolean).sort((x,y)=>x-y);return{por:a[0].por,d:ymd(a[0].fc),n:a.length,u:u.length,p:a.length-u.length,f1:fu[0],f2:fu[fu.length-1]}}).sort((a,b)=>a.d.localeCompare(b.d)||a.por.localeCompare(b.por));
+  h+='<h3 style="margin-top:20px">Por lote (emisor y día de creación)</h3>'+wrap(lo.length,'<div class="scroll"><table class="stack"><thead><tr><th>Día creación</th><th>Emitido por</th><th class="n">Creados</th><th class="n">Usados</th><th class="n">Pendientes</th><th class="n">% uso</th><th>Primer uso</th><th>Último uso</th></tr></thead><tbody>'+
+   lo.map(r=>'<tr><td>'+dmy(D(r.d.split('-').reverse().join('-')))+'</td><td>'+esc(r.por)+'</td><td class="n">'+num(r.n)+'</td><td class="n">'+num(r.u)+'</td><td class="n">'+num(r.p)+'</td><td class="n">'+pct(r.u,r.n)+'</td><td>'+dmyh(r.f1)+'</td><td>'+dmyh(r.f2)+'</td></tr>').join('')+
+   '<tr class="tot"><td>TOTAL</td><td></td><td class="n">'+num(Em.length)+'</td><td class="n">'+num(EmU.length)+'</td><td class="n">'+num(EmP.length)+'</td><td class="n">'+pct(EmU.length,Em.length)+'</td><td></td><td></td></tr></tbody></table></div>');
+  const em=[...grp(Em,c=>c.por).entries()].map(([k,a])=>{const u=a.filter(c=>c.uses.length).length;return{k,n:a.length,u,p:a.length-u}}).sort((a,b)=>b.n-a.n);
+  h+='<h3 style="margin-top:20px">Por emisor</h3><div class="scroll"><table><thead><tr><th>Emitido por</th><th class="n">Creados</th><th class="n">Usados</th><th class="n">Pendientes</th><th class="n">% uso</th></tr></thead><tbody>'+
+   em.map(r=>'<tr><td>'+esc(r.k)+'</td><td class="n">'+num(r.n)+'</td><td class="n">'+num(r.u)+'</td><td class="n">'+num(r.p)+'</td><td class="n">'+pct(r.u,r.n)+'</td></tr>').join('')+'<tr class="tot"><td>TOTAL</td><td class="n">'+num(Em.length)+'</td><td class="n">'+num(EmU.length)+'</td><td class="n">'+num(EmP.length)+'</td><td class="n">'+pct(EmU.length,Em.length)+'</td></tr></tbody></table></div>';
+  const pend=EmP.slice().sort((a,b)=>a.fc-b.fc);
+  const pT='<table class="stack"><thead><tr><th>Código</th><th>Emitido por</th><th>Creado</th><th class="n">Días sin usar</th></tr></thead><tbody>'+pend.slice(0,300).map(c=>'<tr><td>'+esc(c.cod)+'</td><td>'+esc(c.por)+'</td><td>'+dmyh(c.fc)+'</td><td class="n">'+num(dsu(c))+'</td></tr>').join('')+'</tbody></table>'+(pend.length>300?'<p class="note">Se muestran 300 de '+num(pend.length)+'; el Excel trae todos.</p>':'');
+  const uT='<table class="stack"><thead><tr><th>Código</th><th>Emitido por</th><th>Creado</th><th>Usos</th></tr></thead><tbody>'+dupC.map(c=>'<tr><td>'+esc(c.cod)+'</td><td>'+esc(c.por)+'</td><td>'+dmyh(c.fc)+'</td><td>'+esc(c.uses.map(u=>dmyh(u.fu)+' (trans. '+u.tx+', pago '+u.pago+')').join(' · '))+'</td></tr>').join('')+'</tbody></table>';
+  const blk=(t,d,n,tb)=>n?'<div class="al"><h3>'+esc(t)+': '+num(n)+'</h3><p>'+esc(d)+'</p><details><summary>Ver detalle</summary><div class="scroll">'+tb+'</div></details></div>':'<div class="al okm"><h3>'+esc(t)+': sin casos</h3></div>';
+  h+=blk('Tickets pendientes por usar','Creados en el período y todavía sin uso. Ordenados del más antiguo al más nuevo.',pend.length,pT)+blk('Códigos usados más de una vez','El mismo ticket aparece aplicado en más de un pago.',dupC.length,uT);
+  DX={bd,bt,lo,em,pend,dupC,K:kd};
  }
  $('dDesc').innerHTML=h;
 
@@ -420,7 +456,7 @@ function render(){
   const sinR=PD.filter(p=>p.cupon&&!byCode.has(p.cupon));
   A.push({t:'Cupón en pagos que no está en el reporte de descuentos',d:'El cupón aplicado no aparece en el reporte cargado (puede ser de otro periodo o de otro convenio).',rows:sinR});
  }
- last={P,tot,K,dias,H,dev,med,tj,sucs,PD,Dl,Du,A};
+ last={P,tot,K,dias,H,dev,med,tj,sucs,PD,Dl,Du,A,DX};
  last.ps=psr;
  last.tx=renderTX(de,ha,fs);
  $('alertas').innerHTML=A.map(a=>{const n=(a.rows||a.des||[]).length;if(!n)return'<div class="al okm"><h3>'+esc(a.t)+': sin casos</h3></div>';
@@ -522,6 +558,43 @@ function renderTX(de,ha,fs){
   {t:'Estadías de más de 24 horas',d:'Cerradas con más de un día de estadía.',rows:largas},
   {t:'Ticket de salida reimpreso',d:'Transacciones con reimpresión del ticket de salida.',rows:reimp,x:['Reimpresiones',t=>num(t.reimp)]}];
  $('txA').innerHTML=AL.map(a=>a.rows.length?'<div class="al"><h3>'+esc(a.t)+': '+num(a.rows.length)+'</h3><p>'+esc(a.d)+'</p><details><summary>Ver detalle</summary><div class="scroll">'+tt(a.rows,a.x)+'</div></details></div>':'<div class="al okm"><h3>'+esc(a.t)+': sin casos</h3></div>').join('');
+ // ---- Cruce con Pagos
+ let XR=null;
+ if(PAG.size){
+  const tSuc=new Set([...TX.values()].map(t=>t.suc));
+  const PG=[...PAG.values()].filter(p=>OK(p)&&p.monto>0&&tSuc.has(p.suc));
+  const byT=new Map();for(const p of PG){if(!p.tx)continue;if(!byT.has(p.tx))byT.set(p.tx,[]);byT.get(p.tx).push(p)}
+  const mpP=p=>/tarj/i.test(p.medio)?'Tarjeta':/efect/i.test(p.medio)?'Efectivo':p.medio;
+  const rows=T.map(t=>{const ps=byT.get(t.id)||[];return{t,ps,pm:sum(ps,p=>p.monto)}});
+  const conC=rows.filter(r=>r.t.est==='Cerrado'&&r.t.cob>0),ok=conC.filter(r=>r.ps.length&&r.pm===r.t.cob),sinP=conC.filter(r=>!r.ps.length),dif=conC.filter(r=>r.ps.length&&r.pm!==r.t.cob);
+  const sinCob=rows.filter(r=>r.ps.length&&!(r.t.est==='Cerrado'&&r.t.cob>0));
+  const mpd=ok.filter(r=>r.ps.some(p=>mpP(p)!==r.t.mp));
+  const inR=p=>{const d=ymd(p.f);return(!de||d>=de)&&(!ha||d<=ha)&&(!fs||p.suc===fs)};
+  const huer=PG.filter(p=>!TX.has(p.tx)&&inR(p));
+  const txM=sum(conC,r=>r.t.cob),pgM=sum(rows,r=>r.pm)+sum(huer,p=>p.monto),D0=txM-pgM;
+  $('xP').classList.remove('hide');
+  $('kX').innerHTML=[['Cobrado según Transacciones',clp(txM),'mid'],['Pagado según Pagos',clp(pgM),'mid'],['Diferencia (Transacciones − Pagos)',(D0>0?'+':'')+clp(D0).replace('$-','-$'),D0?'bad':'good'],
+   ['Transacciones cuadradas · de '+num(conC.length)+' con cobro',num(ok.length)+' · '+pct(ok.length,conC.length),ok.length===conC.length?'good':''],
+   ['Con cobro y sin pago',num(sinP.length)+' · '+clp(sum(sinP,r=>r.t.cob)),sinP.length?'bad':'good'],['Monto distinto',num(dif.length),dif.length?'bad':'good'],
+   ['Pago en transacción sin cobro',num(sinCob.length)+' · '+clp(sum(sinCob,r=>r.pm)),sinCob.length?'bad':'good'],['Pagos sin transacción en el archivo',num(huer.length)+' · '+clp(sum(huer,p=>p.monto)),huer.length?'bad':'good'],
+   ['Medio de pago distinto',num(mpd.length),mpd.length?'bad':'good']].map(k=>'<div class="'+k[2]+'"><b>'+esc(k[1])+'</b><span>'+esc(k[0])+'</span></div>').join('');
+  const xd=days.map(d=>{const a=rows.filter(r=>dk(r.t)===d),c=a.filter(r=>r.t.est==='Cerrado'&&r.t.cob>0),h=huer.filter(p=>ymd(p.f)===d),pp=a.flatMap(r=>r.ps).concat(h);
+   return{d,te:sum(c.filter(r=>r.t.mp==='Efectivo'),r=>r.t.cob),pe:sum(pp.filter(p=>mpP(p)==='Efectivo'),p=>p.monto),tt:sum(c.filter(r=>r.t.mp==='Tarjeta'),r=>r.t.cob),pt:sum(pp.filter(p=>mpP(p)==='Tarjeta'),p=>p.monto),tm:sum(c,r=>r.t.cob),pm:sum(pp,p=>p.monto)}});
+  const xt={};['te','pe','tt','pt','tm','pm'].forEach(k=>xt[k]=sum(xd,r=>r[k]));
+  const dc=v=>'<td class="n'+(v?' neg':'')+'">'+(v>0?'+':'')+clp(v).replace('$-','-$')+'</td>';
+  const xr=(l,r,b)=>'<tr'+(b?' class="tot"':'')+'><td>'+l+'</td><td class="n">'+clp(r.te)+'</td><td class="n">'+clp(r.pe)+'</td><td class="n">'+clp(r.tt)+'</td><td class="n">'+clp(r.pt)+'</td><td class="n">'+clp(r.tm)+'</td><td class="n">'+clp(r.pm)+'</td>'+dc(r.tm-r.pm)+'</tr>';
+  $('tX').innerHTML='<thead><tr><th>Día</th><th class="n">Efectivo Trans.</th><th class="n">Efectivo Pagos</th><th class="n">Tarjeta Trans.</th><th class="n">Tarjeta Pagos</th><th class="n">Total Trans.</th><th class="n">Total Pagos</th><th class="n">Diferencia</th></tr></thead><tbody>'+
+   xd.map(r=>xr(dmy(D(r.d.split('-').reverse().join('-'))),r)).join('')+xr('TOTAL',xt,1)+'</tbody>';
+  const rT=(a,cols)=>'<table class="stack"><thead><tr><th>ID transacción</th><th>Patente</th><th>Salida</th><th>Estado</th><th class="n">Cobrado</th><th>Medio trans.</th><th class="n">Pagado</th><th>Medio pagos</th><th>ID pagos</th></tr></thead><tbody>'+a.slice(0,300).map(r=>'<tr><td>'+esc(r.t.id)+'</td><td>'+esc(r.t.pat)+'</td><td>'+dmyh(r.t.fs)+'</td><td>'+esc(r.t.est)+'</td><td class="n">'+clp(r.t.cob)+'</td><td>'+esc(r.t.mp)+'</td><td class="n">'+clp(r.pm)+'</td><td>'+esc([...new Set(r.ps.map(mpP))].join(', '))+'</td><td>'+esc(r.ps.map(p=>p.id).join(', '))+'</td></tr>').join('')+'</tbody></table>'+(a.length>300?'<p class="note">Se muestran 300 de '+num(a.length)+'; el Excel trae todas.</p>':'');
+  const hT='<table class="stack"><thead><tr><th>ID pago</th><th>ID transacción</th><th>Fecha</th><th>Dispositivo</th><th>Patente</th><th class="n">Monto</th><th>Medio</th></tr></thead><tbody>'+huer.slice(0,300).map(p=>'<tr><td>'+esc(p.id)+'</td><td>'+esc(p.tx)+'</td><td>'+dmyh(p.f)+'</td><td>'+esc(p.dev)+'</td><td>'+esc(p.pat)+'</td><td class="n">'+clp(p.monto)+'</td><td>'+esc(p.medio)+'</td></tr>').join('')+'</tbody></table>';
+  const xb=(t,d,n,tb)=>n?'<div class="al"><h3>'+esc(t)+': '+num(n)+'</h3><p>'+esc(d)+'</p><details><summary>Ver detalle</summary><div class="scroll">'+tb+'</div></details></div>':'<div class="al okm"><h3>'+esc(t)+': sin casos</h3></div>';
+  $('aX').innerHTML=xb('Transacción con cobro y sin pago','La transacción registra un cobro, pero no hay ningún pago exitoso con ese ID.',sinP.length,rT(sinP))+
+   xb('Monto distinto entre transacción y pagos','Puede ser un pago doble, un pago complementario o un error de monto.',dif.length,rT(dif))+
+   xb('Pago en transacción sin cobro','La transacción quedó en $0, cierre administrativo o pendiente, pero tiene pagos exitosos.',sinCob.length,rT(sinCob))+
+   xb('Pagos sin transacción en el archivo','El «ID transacción» del pago no está en el archivo de Transacciones (puede ser de otro período).',huer.length,hT)+
+   xb('Medio de pago distinto','La transacción dice un medio (efectivo o tarjeta) y el pago otro.',mpd.length,rT(mpd));
+  XR={xd,xt,sinP,dif,sinCob,huer,mpd,txM,pgM,ok:ok.length,conC:conC.length};
+ } else $('xP').classList.add('hide');
  // ---- LPR
  const d1=(a,b)=>{if(a===b)return 0;if(Math.abs(a.length-b.length)>1)return 2;let i=0;while(i<a.length&&i<b.length&&a[i]===b[i])i++;
   if(a.length===b.length)return a.slice(i+1)===b.slice(i+1)?1:2;const [l,sh]=a.length>b.length?[a,b]:[b,a];return l.slice(i+1)===sh.slice(i)?1:2};
@@ -545,7 +618,7 @@ function renderTX(de,ha,fs){
  const lT=a=>'<table class="stack"><thead><tr><th>ID</th><th>Patente</th><th>LPR entrada</th><th>LPR salida</th><th>Entrada</th><th>Salida</th><th>Método</th><th class="n">Cobrado</th></tr></thead><tbody>'+a.slice(0,300).map(t=>'<tr><td>'+esc(t.id)+'</td><td>'+esc(t.pat)+'</td><td>'+esc(t.lprE)+'</td><td>'+esc(t.lprS)+'</td><td>'+dmyh(t.fe)+'</td><td>'+dmyh(t.fs)+'</td><td>'+esc(t.ing)+'</td><td class="n">'+clp(t.cob)+'</td></tr>').join('')+'</tbody></table>'+(a.length>300?'<p class="note">Se muestran 300 de '+num(a.length)+'; el Excel trae todas.</p>':'');
  const lb=(t,d,a)=>a.length?'<div class="al"><h3>'+esc(t)+': '+num(a.length)+'</h3><p>'+esc(d)+'</p><details><summary>Ver detalle</summary><div class="scroll">'+lT(a)+'</div></details></div>':'<div class="al okm"><h3>'+esc(t)+': sin casos</h3></div>';
  $('lprA').innerHTML=lb('Patente distinta entre entrada y salida','La cámara leyó otra patente al salir. Puede ser un error de lectura grande o un ticket usado por otro vehículo.',dist)+lb('Casi igual (1 carácter distinto)','Probable error de lectura de la cámara (por ejemplo 0/O, 8/B, 1/7).',casi);
- return{LP:{ld,lt,bm,dist,casi,LC:LC.map(k=>[k,T.filter(t=>t.lc===k).length])},T,K,bd,tot,dd,dv,du,AL,BK:BK.map(([a,b,l])=>[l,C.filter(t=>t.min>=a&&t.min<b).length]),H};
+ return{XR,LP:{ld,lt,bm,dist,casi,LC:LC.map(k=>[k,T.filter(t=>t.lc===k).length])},T,K,bd,tot,dd,dv,du,AL,BK:BK.map(([a,b,l])=>[l,C.filter(t=>t.min>=a&&t.min<b).length]),H};
 }
 
 function toXlsx(){
@@ -561,6 +634,11 @@ function toXlsx(){
  add('Alertas',[['Alerta','Fecha','ID pago / Código','Transacción','Patente','Dispositivo / Emisor','Monto','Medio','Folio'],...L.A.flatMap(a=>a.des?a.des.map(d=>[a.t,dmyh(d.fu),d.cod,d.tx,'',d.por,'','','']):a.rows.map(p=>[a.t,dmyh(p.f),p.id,p.tx,p.pat,p.dev,p.monto,p.medio,p.folio]))]);
  add('Pagos (filtro)',[['ID','ID transacción','Sucursal','Patente','Dispositivo','Fecha','Minutos','Subtotal','Redondeo','Descuento','Monto','Medio de pago','Tipo tarjeta','Folio','Estado SII','Tipo de cobro','Cupón'],...L.P.map(p=>[p.id,p.tx,p.suc,p.pat,p.dev,dmyh(p.f),p.min,p.sub,p.red,p.desc,p.monto,p.medio,p.tarj,p.folio,p.sii,p.cobro,p.cupon])]);
  }
+ if(L.DX){const X=L.DX,dr=r=>[r.cr,r.cu,r.cp,r.cr?r.cu/r.cr:0,r.us];
+  add('Tickets descuento',[['Indicador','Valor'],...X.K.map(k=>[k[0],k[1]]),[],['Día','Creados','De esos, usados','De esos, pendientes','% uso','Usos ese día'],...X.bd.map(r=>[dmy(D(r.d.split('-').reverse().join('-'))),...dr(r)]),['TOTAL',...dr(X.bt)],[],['Emitido por','Creados','Usados','Pendientes'],...X.em.map(r=>[r.k,r.n,r.u,r.p])]);
+  add('Tickets por lote',[['Día creación','Emitido por','Creados','Usados','Pendientes','% uso','Primer uso','Último uso'],...X.lo.map(r=>[dmy(D(r.d.split('-').reverse().join('-'))),r.por,r.n,r.u,r.p,r.n?r.u/r.n:0,dmyh(r.f1),dmyh(r.f2)])]);
+  add('Tickets pendientes',[['Código','Emitido por','Creado','Días sin usar'],...X.pend.map(c=>[c.cod,c.por,dmyh(c.fc),Math.floor((new Date()-c.fc)/864e5)])]);
+  if(X.dupC.length)add('Tickets usados 2+ veces',[['Código','Emitido por','Creado','Fecha uso','Transacción','Pago'],...X.dupC.flatMap(c=>c.uses.map(u=>[c.cod,c.por,dmyh(c.fc),dmyh(u.fu),u.tx,u.pago]))]);}
  if(L.ps){const Q=L.ps;
   add('Payscan por sucursal',[['Sucursal Payscan','Sucursal ParkingApp','Pagos ParkingApp','$ Total ParkingApp','Trans. Payscan','$ Tarjeta (Payscan)','$ Efectivo calculado'],...Q.bs.map(b=>[b.k,b.ps2,b.ps2?b.pn:'',b.ps2?b.pm:'',b.n,b.m,b.ps2?b.pm-b.m:''])]);
   add('Payscan por día',[['Día','Pagos ParkingApp','$ Total ParkingApp','Trans. Payscan','$ Tarjeta (Payscan)','$ Efectivo calculado'],...Q.bd.map(b=>[dmy(D(b.d.split('-').reverse().join('-'))),b.pn,b.pm,b.n,b.m,Q.hasPA?b.pm-b.m:''])]);
@@ -571,6 +649,9 @@ function toXlsx(){
   add('Transacciones resumen',[['Indicador','Valor'],...X.K.map(k=>[k[0],k[1]]),[],['Estadía','Transacciones'],...X.BK,[],['Hora entrada','Vehículos'],...X.H.map((v,h)=>[h+':00',v])]);
   add('Transacciones por día',[['Día','Entradas','Salidas','Con cobro','$ Efectivo','$ Tarjeta','$ Cobrado','$ Descuentos','Cierres adm.','$ Saldo adm.'],...X.bd.map(dr),dr(X.tot)]);
   add('Transacciones descuentos',[['Descuento','Trans.','$ Descontado'],...X.dd.map(r=>[r.k,r.n,r.m]),[],['Dispositivo salida','Trans.','$ Efectivo','$ Tarjeta','$ Cobrado'],...X.dv.map(r=>[r.k,r.n,r.ef,r.tj,r.m]),[],['Dueño de tarjeta','Pasadas'],...X.du.map(r=>[r.k,r.n])]);
+  if(X.XR){const Z=X.XR,xr=r=>[r.te,r.pe,r.tt,r.pt,r.tm,r.pm,r.tm-r.pm],rr=(k,r)=>[k,r.t.id,r.t.pat,dmyh(r.t.fs),r.t.est,r.t.cob,r.t.mp,r.pm,r.ps.map(p=>p.id).join(', ')];
+   add('Cruce Pagos-Transacciones',[['Cobrado Transacciones',Z.txM],['Pagado Pagos',Z.pgM],['Diferencia',Z.txM-Z.pgM],['Cuadradas',Z.ok,'de',Z.conC],[],['Día','Efectivo Trans.','Efectivo Pagos','Tarjeta Trans.','Tarjeta Pagos','Total Trans.','Total Pagos','Diferencia'],...Z.xd.map(r=>[dmy(D(r.d.split('-').reverse().join('-'))),...xr(r)]),['TOTAL',...xr(Z.xt)]]);
+   add('Cruce diferencias',[['Tipo','ID transacción','Patente','Salida','Estado','Cobrado','Medio trans.','Pagado','ID pagos'],...Z.sinP.map(r=>rr('Con cobro sin pago',r)),...Z.dif.map(r=>rr('Monto distinto',r)),...Z.sinCob.map(r=>rr('Pago en transacción sin cobro',r)),...Z.mpd.map(r=>rr('Medio distinto',r)),...Z.huer.map(p=>['Pago sin transacción',p.tx,p.pat,dmyh(p.f),'',0,'',p.monto,p.id])]);}
   {const Y=X.LP,lr=r=>[r.n,r.e,r.s,r.b,r.ok,r.b?r.ok/r.b:0,r.c,r.x];
    add('Lectura patentes',[['Resultado','Vehículos'],...Y.LC,[],['Día','Vehículos','Leída entrada','Leída salida','Ambas','Coinciden','% match','Casi','Distinta'],...Y.ld.map(r=>[dmy(D(r.d.split('-').reverse().join('-'))),...lr(r)]),['TOTAL',...lr(Y.lt)],[],['Método ingreso','Vehículos','Ambas','Coinciden','Casi','Distinta'],...Y.bm.map(r=>[r.k,r.n,r.b,r.ok,r.c,r.d])]);
    add('Patentes no coinciden',[['Tipo','ID','Patente','LPR entrada','LPR salida','Entrada','Salida','Método','Cobrado'],...Y.dist.map(t=>['Distinta',t.id,t.pat,t.lprE,t.lprS,dmyh(t.fe),dmyh(t.fs),t.ing,t.cob]),...Y.casi.map(t=>['Casi igual',t.id,t.pat,t.lprE,t.lprS,dmyh(t.fe),dmyh(t.fs),t.ing,t.cob])]);}
