@@ -206,6 +206,12 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
   <h2>Descuentos</h2>
   <div class="kp" id="kDesc"></div>
   <div id="dDesc"></div>
+  <div id="pDesc" class="hide">
+   <h3 style="margin-top:24px">Descuentos por patente</h3>
+   <p class="note">Une los descuentos de Transacciones y Pagos (y los tickets del reporte de descuentos a través de su transacción asociada). Cada transacción se cuenta una sola vez.</p>
+   <input id="qPat" type="search" placeholder="Buscar patente, ej. PKTV37 o PK-TV-37" style="width:min(100%,360px);margin:6px 0 12px" autocomplete="off">
+   <div id="pRes"></div>
+  </div>
  </section>
 
  <section class="pa">
@@ -236,6 +242,7 @@ const dmy=d=>d?String(d.getDate()).padStart(2,'0')+'-'+String(d.getMonth()+1).pa
 const dmyh=d=>d?dmy(d)+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'):'';
 const tarjN=t=>{t=cl(t).toLowerCase();if(!t)return'';if(/cred/.test(t))return'Crédito';if(/deb/.test(t))return'Débito';if(/prep/.test(t))return'Prepago';if(/sin pin/.test(t))return'Comprobante sin PIN';if(/con pin/.test(t))return'Comprobante con PIN';return cl(t)};
 
+let PATU=[];
 let PAG=new Map(), DES=new Map(), PS=new Map(), TX=new Map(), MT={psm:new Map(),pm:new Map(),map:new Map(),devs:new Map()}, FILES=[], last=null;
 const LP=v=>{const x=cl(v).toUpperCase().replace(/[^A-Z0-9]/g,'');return x==='UNKNOWN'?'':x};
 const AU=v=>cl(v).replace(/\D/g,'').replace(/^0+/,'');
@@ -341,7 +348,7 @@ function render(){
  const has=PAG.size||DES.size||PS.size||TX.size;
  $('empty').classList.toggle('hide',!!has);$('out').classList.toggle('hide',!has);
  document.querySelectorAll('.pa').forEach(e=>e.classList.toggle('hide',!PAG.size));
- document.querySelectorAll('.pad').forEach(e=>e.classList.toggle('hide',!PAG.size&&!DES.size));
+ document.querySelectorAll('.pad').forEach(e=>e.classList.toggle('hide',!PAG.size&&!DES.size&&!TX.size));
  ['bXls','bCopy'].forEach(b=>$(b).classList.toggle('hide',!has));
  if(!has){$('msg').textContent='Sin datos cargados.';return}
  const fs=$('fSuc').value,fd=$('fDev').value,de=$('fDe').value,ha=$('fHa').value;
@@ -437,6 +444,14 @@ function render(){
   DX={bd,bt,lo,em,pend,dupC,K:kd};
  }
  $('dDesc').innerHTML=h;
+ {const NP=v=>{const x=cl(v).toUpperCase().replace(/[^A-Z0-9]/g,'');return x==='UNKNOWN'?'':x};const U=new Map();
+  const ok=(f,suc)=>{const k=ymd(f);return f&&(!de||k>=de)&&(!ha||k<=ha)&&(!fs||!suc||suc===fs)};
+  for(const t of TX.values())if(t.desc>0||t.cupon){const f=t.fs||t.fe;if(ok(f,t.suc))U.set('t'+t.id,{pat:NP(t.pat),f,tipo:t.ndesc||'(sin nombre)',cup:t.cupon,m:t.desc,tx:t.id,src:'Transacciones'})}
+  for(const p of PAG.values())if(OK(p)&&(p.desc>0||p.cupon)){const k='t'+(p.tx||'p'+p.id);if(!U.has(k)&&ok(p.f,p.suc))U.set(k,{pat:NP(p.pat),f:p.f,tipo:p.ndesc||'(sin nombre)',cup:p.cupon,m:p.desc,tx:p.tx,src:'Pagos'})}
+  for(const d of DES.values())if(d.usado){const k='t'+d.tx;if(U.has(k))continue;const t=TX.get(d.tx),pg=PAG.get(d.pago);const pat=NP(t?t.pat:pg?pg.pat:'');if(!pat||!ok(d.fu,t?t.suc:pg?pg.suc:''))continue;
+   U.set(k,{pat,f:d.fu,tipo:'Ticket de descuento',cup:d.cod,m:t?t.desc:pg?pg.desc:0,tx:d.tx,src:'Reporte de descuentos'})}
+  PATU=[...U.values()].filter(u=>u.pat);PATU.sinPat=[...U.values()].filter(u=>!u.pat).length;
+  $('pDesc').classList.toggle('hide',!PATU.length);renderPat()}
 
  // Alertas
  const A=[];
@@ -621,6 +636,22 @@ function renderTX(de,ha,fs){
  return{XR,LP:{ld,lt,bm,dist,casi,LC:LC.map(k=>[k,T.filter(t=>t.lc===k).length])},T,K,bd,tot,dd,dv,du,AL,BK:BK.map(([a,b,l])=>[l,C.filter(t=>t.min>=a&&t.min<b).length]),H};
 }
 
+function renderPat(){
+ if(!PATU.length){$('pRes').innerHTML='';return}
+ const q=cl($('qPat').value).toUpperCase().replace(/[^A-Z0-9]/g,'');
+ const fp=p=>p.length===6?p.slice(0,2)+'-'+p.slice(2,4)+'-'+p.slice(4):p;
+ const G=[...grp(PATU,u=>u.pat).entries()].map(([k,a])=>{a.sort((x,y)=>x.f-y.f);return{k,n:a.length,m:sum(a,u=>u.m),tipos:[...new Set(a.map(u=>u.tipo))].join(', '),f1:a[0].f,f2:a[a.length-1].f,a}}).sort((x,y)=>y.n-x.n||y.m-x.m);
+ const L=q?G.filter(g=>g.k.includes(q)):G;
+ const row=g=>'<tr><td><b>'+esc(fp(g.k))+'</b></td><td class="n">'+num(g.n)+'</td><td class="n">'+clp(g.m)+'</td><td>'+esc(g.tipos)+'</td><td>'+dmyh(g.f1)+'</td><td>'+dmyh(g.f2)+'</td></tr>';
+ let h='<p class="note">'+num(G.length)+' patentes con descuento · '+num(PATU.length)+' usos en el período'+(PATU.sinPat?' ('+num(PATU.sinPat)+' usos más sin patente identificada)':'')+'. '+(q?num(L.length)+' coinciden con «'+esc(q)+'».':'Se muestran las 50 con más usos; escribe una patente para buscarla.')+'</p>'+
+  '<div class="scroll"><table class="stack"><thead><tr><th>Patente</th><th class="n">Usos</th><th class="n">$ Descontado</th><th>Tipos de descuento</th><th>Primer uso</th><th>Último uso</th></tr></thead><tbody>'+L.slice(0,50).map(row).join('')+'</tbody></table></div>';
+ const ex=q&&L.length<=3?L:[];
+ for(const g of ex)h+='<h3 style="margin-top:16px">Detalle '+esc(fp(g.k))+': '+num(g.n)+' usos · '+clp(g.m)+'</h3><div class="scroll"><table class="stack"><thead><tr><th>Fecha</th><th>Tipo</th><th>Cupón / código</th><th class="n">$ Descuento</th><th>Transacción</th><th>Origen</th></tr></thead><tbody>'+
+  g.a.map(u=>'<tr><td>'+dmyh(u.f)+'</td><td>'+esc(u.tipo)+'</td><td>'+esc(u.cup)+'</td><td class="n">'+clp(u.m)+'</td><td>'+esc(u.tx)+'</td><td>'+esc(u.src)+'</td></tr>').join('')+'</tbody></table></div>';
+ $('pRes').innerHTML=h;
+ return G;
+}
+
 function toXlsx(){
  const L=last,wb=XLSX.utils.book_new(),add=(n,a)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(a),n);
  add('Resumen',[['Resumen de pagos'],['Filtro',($('fSuc').value||'Todas las sucursales')+' · '+$('fDe').value+' a '+$('fHa').value],['Nota','Solo pagos con estado «Pago Exitoso». Se excluyen los pagos de dispositivos Rpay (ya contabilizados en otros equipos).'],[],['Indicador','Valor'],...L.K.map(k=>[k[0],k[1]]),[],['Archivos cargados'],...FILES.map(f=>[f.name,f.tipo,f.n])]);
@@ -639,6 +670,9 @@ function toXlsx(){
   add('Tickets por lote',[['Día creación','Emitido por','Creados','Usados','Pendientes','% uso','Primer uso','Último uso'],...X.lo.map(r=>[dmy(D(r.d.split('-').reverse().join('-'))),r.por,r.n,r.u,r.p,r.n?r.u/r.n:0,dmyh(r.f1),dmyh(r.f2)])]);
   add('Tickets pendientes',[['Código','Emitido por','Creado','Días sin usar'],...X.pend.map(c=>[c.cod,c.por,dmyh(c.fc),Math.floor((new Date()-c.fc)/864e5)])]);
   if(X.dupC.length)add('Tickets usados 2+ veces',[['Código','Emitido por','Creado','Fecha uso','Transacción','Pago'],...X.dupC.flatMap(c=>c.uses.map(u=>[c.cod,c.por,dmyh(c.fc),dmyh(u.fu),u.tx,u.pago]))]);}
+ if(PATU.length){const fp=p=>p.length===6?p.slice(0,2)+'-'+p.slice(2,4)+'-'+p.slice(4):p;const G=[...grp(PATU,u=>u.pat).entries()].map(([k,a])=>[fp(k),a.length,sum(a,u=>u.m),[...new Set(a.map(u=>u.tipo))].join(', ')]).sort((x,y)=>y[1]-x[1]);
+  add('Descuentos por patente',[['Patente','Usos','$ Descontado','Tipos'],...G]);
+  add('Descuentos por patente detalle',[['Patente','Fecha','Tipo','Cupón / código','$ Descuento','Transacción','Origen'],...PATU.slice().sort((a,b)=>a.pat.localeCompare(b.pat)||a.f-b.f).map(u=>[fp(u.pat),dmyh(u.f),u.tipo,u.cup,u.m,u.tx,u.src])]);}
  if(L.ps){const Q=L.ps;
   add('Payscan por sucursal',[['Sucursal Payscan','Sucursal ParkingApp','Pagos ParkingApp','$ Total ParkingApp','Trans. Payscan','$ Tarjeta (Payscan)','$ Efectivo calculado'],...Q.bs.map(b=>[b.k,b.ps2,b.ps2?b.pn:'',b.ps2?b.pm:'',b.n,b.m,b.ps2?b.pm-b.m:''])]);
   add('Payscan por día',[['Día','Pagos ParkingApp','$ Total ParkingApp','Trans. Payscan','$ Tarjeta (Payscan)','$ Efectivo calculado'],...Q.bd.map(b=>[dmy(D(b.d.split('-').reverse().join('-'))),b.pn,b.pm,b.n,b.m,Q.hasPA?b.pm-b.m:''])]);
@@ -671,8 +705,9 @@ $('bCopy').addEventListener('click',async()=>{
  const L=last;let t=$('tit').textContent+'\n'+L.K.map(k=>k[0]+': '+k[1]).join('\n')+'\n\nPor dispositivo\n'+L.dev.map(d=>d.k+'\t'+d.n+'\t'+clp(d.m)).join('\n')+'\n\nAlertas\n'+L.A.map(a=>a.t+': '+(a.rows||a.des||[]).length).join('\n');
  try{await navigator.clipboard.writeText(t);$('msg').textContent='Resumen copiado.'}catch(e){$('msg').textContent='No se pudo copiar.'}
 });
-$('bClr').addEventListener('click',()=>{PAG=new Map();DES=new Map();PS=new Map();TX=new Map();MT={psm:new Map(),pm:new Map(),map:new Map(),devs:new Map()};FILES=[];['fDe','fHa'].forEach(i=>$(i).value='');fillFilters();render()});
+$('bClr').addEventListener('click',()=>{PATU=[];$('qPat').value='';PAG=new Map();DES=new Map();PS=new Map();TX=new Map();MT={psm:new Map(),pm:new Map(),map:new Map(),devs:new Map()};FILES=[];['fDe','fHa'].forEach(i=>$(i).value='');fillFilters();render()});
 $('fSuc').addEventListener('change',()=>{fillDev();render()});
+$('qPat').addEventListener('input',renderPat);
 ['fDev','fDe','fHa'].forEach(i=>$(i).addEventListener('change',render));
 $('fi').addEventListener('change',e=>{load([...e.target.files]);e.target.value=''});
 const dz=$('drop');
