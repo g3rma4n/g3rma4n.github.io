@@ -142,6 +142,7 @@ td.neg{color:var(--acc);font-weight:600}td.pos{color:var(--ok);font-weight:600}
  <section id="sBO" class="hide">
   <h2 id="boTit">Boletas electrónicas (monitor SII)</h2>
   <p class="note" id="boNote"></p>
+  <div id="boMap" style="margin:8px 0 14px"></div>
   <div class="kp" id="kBO"></div>
   <h3 style="margin-top:22px">Por día</h3><div class="scroll"><table id="tBOd" class="stack"></table></div>
   <h3 style="margin-top:22px">Por caja</h3><div class="scroll"><table id="tBOc"></table></div>
@@ -273,6 +274,25 @@ const tarjN=t=>{t=cl(t).toLowerCase();if(!t)return'';if(/cred/.test(t))return'Cr
 
 let PATU=[];
 let KL=new Map(), BO=new Map(), KM={psm:new Map(),pm:new Map(),map:new Map(),devs:new Map()}, BM={map:new Map(),pb:new Map(),bp:new Map()};
+let BK=new Map();try{BK=new Map(Object.entries(JSON.parse(localStorage.getItem('cp_bo_kl')||'{}')))}catch(e){}
+const saveBK=()=>{try{localStorage.setItem('cp_bo_kl',JSON.stringify(Object.fromEntries(BK)))}catch(e){}};
+let BKM={bk:new Map(),kb:new Map()};
+function boKlMatch(){
+ const bk=new Map(),kb=new Map();
+ const klS=new Set([...KL.values()].map(x=>x.suc));
+ // auto: si un código de boletas no está asociado y hay fechas en común, probar por monto + hora
+ for(const code of new Set([...BO.values()].map(b=>b.suc))){if(BK.has(code))continue;
+  const bt=[...BO.values()].filter(b=>b.suc===code&&b.fp==='Tarjeta');if(!bt.length)continue;
+  const sc=new Map();const idx=new Map();for(const x of KL.values())if(x.res==='APPROVED'){const k=x.monto;if(!idx.has(k))idx.set(k,[]);idx.get(k).push(x)}
+  for(const b of bt.slice(0,3000)){const t=b.fcg||b.f;if(!t)continue;for(const x of idx.get(b.total)||[])if(x.f&&Math.abs(x.f-t)<=9e5)sc.set(x.suc,(sc.get(x.suc)||0)+1)}
+  const best=[...sc.entries()].sort((a,b)=>b[1]-a[1])[0];if(best&&best[1]>=Math.min(30,bt.length*0.3)&&klS.has(best[0])){BK.set(code,best[0]);saveBK()}}
+ for(const [code,ks] of BK){if(!ks)continue;
+  const idx=new Map();for(const x of KL.values())if(x.res==='APPROVED'&&x.suc===ks){if(!idx.has(x.monto))idx.set(x.monto,[]);idx.get(x.monto).push(x)}
+  for(const b of BO.values()){if(b.suc!==code||b.fp!=='Tarjeta')continue;const t=b.fcg||b.f;if(!t)continue;
+   const c=(idx.get(b.total)||[]).filter(x=>!kb.has(x.id)&&x.f&&Math.abs(x.f-t)<=9e5).sort((a,z)=>Math.abs(a.f-t)-Math.abs(z.f-t));
+   if(c.length){bk.set(b.key,c[0]);kb.set(c[0].id,b)}}}
+ BKM={bk,kb};
+}
 let PAG=new Map(), DES=new Map(), PS=new Map(), TX=new Map(), MT={psm:new Map(),pm:new Map(),map:new Map(),devs:new Map()}, FILES=[], last=null;
 const LP=v=>{const x=cl(v).toUpperCase().replace(/[^A-Z0-9]/g,'');return x==='UNKNOWN'?'':x};
 const AU=v=>cl(v).replace(/\D/g,'').replace(/^0+/,'');
@@ -315,7 +335,7 @@ function ingest(rows){
     const fe=ISO(o['Fecha Emisión']),ff=ISO(o['Fecha Hora Firma']);
     BO.set(key,{key,folio:fo.replace(/^0+/,''),emp:cl(o['Empresa']),tipo:cl(o['Tipo']),fe,f:ff&&fe&&ymd(ff)===ymd(fe)?ff:fe,neto:N(o['Monto Neto']),iva:N(o['Monto IVA']),exento:N(o['Monto Exento']),total:N(o['Monto Total']),
      suc:cl(o['Sucursal'])||'(sin sucursal)',caja:cl(o['Caja'])||'(sin caja)',env:cl(o['Estado Envío'])||'(sin dato)',fp:/efect/i.test(cl(o['Forma de pago']))?'Efectivo':/tarj/i.test(cl(o['Forma de pago']))?'Tarjeta':(cl(o['Forma de pago'])||'(sin dato)'),
-     rep:cl(o['Estado Reporte'])||'(sin dato)',msg:cl(o['Mensaje SII']),track:cl(o['Track Id'])});n++}
+     fcg:ISO(o['Fecha Hora Carga']),rep:cl(o['Estado Reporte'])||'(sin dato)',msg:cl(o['Mensaje SII']),track:cl(o['Track Id'])});n++}
   } else if(h.includes('Codigo de autorizacion')&&h.includes('Total transaccion')){tipo='Payscan';
    const l4k=h.find(x=>/^numero tarjeta/i.test(x));
    for(const o0 of rows){const o=k(o0);const id=cl(o['ID transaccion']);if(!id)continue;
@@ -444,7 +464,7 @@ function cardMatch(SRC){
 async function load(list){
  $('msg').textContent='Leyendo '+list.length+' archivo(s)…';
  for(const f of list){try{await readFile(f)}catch(e){FILES.push({name:f.name,tipo:'error al leer',n:0})}}
- match();fillFilters();render();
+ match();boKlMatch();fillFilters();render();
 }
 
 function fillDev(){
@@ -678,7 +698,7 @@ const dcG=v=>'<td class="n'+(v?' neg':'')+'">'+(v>0?'+':'')+clp(v).replace('$-',
 const capG=(a,n)=>a.length>n?'<p class="note">Se muestran '+num(n)+' de '+num(a.length)+'; el Excel trae todas.</p>':'';
 function renderKL(de,ha,fs,inF){
  const sec=$('sKL');if(!KL.size){sec.classList.add('hide');return null}
- const inS=x=>{const d=ymd(x.f);if(de&&d<de)return false;if(ha&&d>ha)return false;if(!fs)return true;if(fs.startsWith('kl:'))return x.suc===fs.slice(3);return KM.map.get(x.suc)===fs};
+ const inS=x=>{const d=ymd(x.f);if(de&&d<de)return false;if(ha&&d>ha)return false;if(!fs)return true;if(fs.startsWith('kl:'))return x.suc===fs.slice(3);if(fs.startsWith('bo:'))return x.suc===BK.get(fs.slice(3));return KM.map.get(x.suc)===fs};
  const S=[...KL.values()].filter(inS);if(!S.length&&fs){sec.classList.add('hide');return null}
  sec.classList.remove('hide');
  const A=S.filter(x=>x.res==='APPROVED'),RJ=S.filter(x=>x.res==='REJECTED'),RV=S.filter(x=>x.res!=='APPROVED'&&x.res!=='REJECTED');
@@ -720,7 +740,7 @@ function renderKL(de,ha,fs,inF){
 }
 function renderBO(de,ha,fs,inF){
  const sec=$('sBO');if(!BO.size){sec.classList.add('hide');return null}
- const inS=b=>{const d=ymd(b.fe);if(de&&d<de)return false;if(ha&&d>ha)return false;if(!fs)return true;if(fs.startsWith('bo:'))return b.suc===fs.slice(3);return BM.map.get(b.suc)===fs};
+ const inS=b=>{const d=ymd(b.fe);if(de&&d<de)return false;if(ha&&d>ha)return false;if(!fs)return true;if(fs.startsWith('bo:'))return b.suc===fs.slice(3);if(fs.startsWith('kl:'))return BK.get(b.suc)===fs.slice(3);return BM.map.get(b.suc)===fs||(KM.map.get(BK.get(b.suc))===fs)};
  const S=[...BO.values()].filter(inS);if(!S.length&&fs){sec.classList.add('hide');return null}
  sec.classList.remove('hide');
  const EF=S.filter(b=>b.fp==='Efectivo'),TJ=S.filter(b=>b.fp==='Tarjeta'),tot=sum(S,b=>b.total);
@@ -729,30 +749,41 @@ function renderBO(de,ha,fs,inF){
  const SM=S.filter(mapped),bSin=SM.filter(b=>!BM.bp.has(b.key)),pSin=PA.filter(p=>!BM.pb.has(p.id)),mDif=SM.filter(b=>BM.bp.has(b.key)&&BM.bp.get(b.key).monto!==b.total);
  const mp=p=>/tarj/i.test(p.medio)?'Tarjeta':/efect/i.test(p.medio)?'Efectivo':p.medio,fDif=SM.filter(b=>BM.bp.has(b.key)&&mp(BM.bp.get(b.key))!==b.fp);
  const sucs=[...new Set(S.map(b=>b.suc))];
+ const klList=[...new Set([...KL.values()].map(x=>x.suc))].sort();
+ $('boMap').innerHTML=[...new Set([...BO.values()].map(b=>b.suc))].map(code=>'<label style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px">Boletas <b>'+esc(code)+'</b> corresponden a la sucursal Klap: <select data-bo="'+esc(code)+'" style="max-width:100%"><option value="">'+(klList.length?'(sin asociar)':'(carga el archivo de Klap)')+'</option>'+klList.map(k=>'<option'+(BK.get(code)===k?' selected':'')+'>'+esc(k)+'</option>').join('')+'</select></label>').join('');
+ $('boMap').querySelectorAll('select').forEach(el=>el.addEventListener('change',()=>{const c=el.dataset.bo;BK.set(c,el.value);saveBK();boKlMatch();fillFilters();$('msg').textContent='Calculando…';setTimeout(render,20)}));
+ const kAs=new Set(sucs.map(c=>BK.get(c)).filter(Boolean)),hasK=kAs.size>0;
+ const KA=hasK?[...KL.values()].filter(x=>x.res==='APPROVED'&&kAs.has(x.suc)&&(!de||ymd(x.f)>=de)&&(!ha||ymd(x.f)<=ha)):[];
+ const TJk=TJ.filter(b=>BK.get(b.suc)),tSinK=TJk.filter(b=>!BKM.bk.has(b.key)),kSinB=KA.filter(x=>!BKM.kb.has(x.id)),tjM=sum(TJk,b=>b.total),kaM=sum(KA,x=>x.monto);
  $('boTit').textContent='Boletas electrónicas (monitor SII)'+(sucs.length===1?' · '+sucs[0]:'');
  $('boNote').textContent=(hasPA?'Sucursales cruzadas con ParkingApp por número de folio: '+[...BM.map.entries()].map(([a,b])=>a+' → '+b).join(' · ')+'. ':(PAG.size?'Ningún folio coincide con los pagos de ParkingApp cargados. ':'Carga la planilla de Pagos de ParkingApp de la misma sucursal y fechas para cruzar boleta por boleta (por folio). '))+'Los montos se cuentan por fecha de emisión.';
  const K=[['Total boletas · '+num(S.length),clp(tot),'big'],['Efectivo · '+num(EF.length)+' boletas',clp(sum(EF,b=>b.total)),'mid'],['Tarjeta · '+num(TJ.length)+' boletas',clp(sum(TJ,b=>b.total)),'mid']];
+ if(hasK)K.push(['Klap aprobado (sucursal asociada) · '+num(KA.length),clp(kaM),'mid'],['Diferencia tarjeta boletas − Klap',(tjM-kaM>0?'+':'')+clp(tjM-kaM).replace('$-','-$'),tjM-kaM?'bad':'good'],['Boletas con tarjeta cuadradas con Klap · de '+num(TJk.length),num(TJk.length-tSinK.length)+' · '+pct(TJk.length-tSinK.length,TJk.length),tSinK.length?'':'good'],
+  ['Boletas con tarjeta sin transacción Klap',num(tSinK.length)+' · '+clp(sum(tSinK,b=>b.total)),tSinK.length?'bad':'good'],['Transacciones Klap sin boleta',num(kSinB.length)+' · '+clp(sum(kSinB,x=>x.monto)),kSinB.length?'bad':'good']);
  if(hasPA)K.push(['Pagos ParkingApp con cobro · '+num(PA.length),clp(sum(PA,p=>p.monto)),'mid'],['Diferencia boletas − ParkingApp',(sum(SM,b=>b.total)-sum(PA,p=>p.monto)>0?'+':'')+clp(sum(SM,b=>b.total)-sum(PA,p=>p.monto)).replace('$-','-$'),sum(SM,b=>b.total)-sum(PA,p=>p.monto)?'bad':'good'],
   ['Pagos con cobro sin boleta en el monitor',num(pSin.length)+' · '+clp(sum(pSin,p=>p.monto)),pSin.length?'bad':'good'],['Boletas sin pago en ParkingApp',num(bSin.length)+' · '+clp(sum(bSin,b=>b.total)),bSin.length?'bad':'good']);
  $('kBO').innerHTML=kpG(K);
  const Bg=grp(S,b=>ymd(b.fe)),Pg=grp(PA,p=>ymd(p.f)),SMg=grp(SM,b=>ymd(b.fe));
- const days=[...new Set([...Bg.keys(),...Pg.keys()])].filter(Boolean).sort();
- const bd=days.map(d=>{const a=Bg.get(d)||[];return{d,n:a.length,ef:sum(a.filter(b=>b.fp==='Efectivo'),b=>b.total),tj:sum(a.filter(b=>b.fp==='Tarjeta'),b=>b.total),m:sum(a,b=>b.total),ne:sum(a,b=>b.neto),iv:sum(a,b=>b.iva),sm:sum(SMg.get(d)||[],b=>b.total),pm:sum(Pg.get(d)||[],p=>p.monto)}});
- const bt={n:S.length,ef:sum(EF,b=>b.total),tj:sum(TJ,b=>b.total),m:tot,ne:sum(S,b=>b.neto),iv:sum(S,b=>b.iva),sm:sum(SM,b=>b.total),pm:sum(PA,p=>p.monto)};
- const br=(l,r,b)=>'<tr'+(b?' class="tot"':'')+'><td>'+l+'</td><td class="n">'+num(r.n)+'</td><td class="n">'+clp(r.ef)+'</td><td class="n">'+clp(r.tj)+'</td><td class="n">'+clp(r.m)+'</td>'+(hasPA?'<td class="n">'+clp(r.pm)+'</td>'+dcG(r.sm-r.pm):'')+'</tr>';
- $('tBOd').innerHTML='<thead><tr><th>Día</th><th class="n">Boletas</th><th class="n">$ Efectivo</th><th class="n">$ Tarjeta</th><th class="n">$ Total</th>'+(hasPA?'<th class="n">$ ParkingApp</th><th class="n">Diferencia</th>':'')+'</tr></thead><tbody>'+bd.map(r=>br(dIdx(r.d),r)).join('')+br('TOTAL',bt,1)+'</tbody>';
+ const days=[...new Set([...Bg.keys(),...Pg.keys(),...KA.map(x=>ymd(x.f))])].filter(Boolean).sort();
+ const Kg=grp(KA,x=>ymd(x.f));
+ const bd=days.map(d=>{const a=Bg.get(d)||[];return{d,ka:sum(Kg.get(d)||[],x=>x.monto),tk:sum(a.filter(b=>b.fp==='Tarjeta'&&BK.get(b.suc)),b=>b.total),n:a.length,ef:sum(a.filter(b=>b.fp==='Efectivo'),b=>b.total),tj:sum(a.filter(b=>b.fp==='Tarjeta'),b=>b.total),m:sum(a,b=>b.total),ne:sum(a,b=>b.neto),iv:sum(a,b=>b.iva),sm:sum(SMg.get(d)||[],b=>b.total),pm:sum(Pg.get(d)||[],p=>p.monto)}});
+ const bt={ka:kaM,tk:tjM,n:S.length,ef:sum(EF,b=>b.total),tj:sum(TJ,b=>b.total),m:tot,ne:sum(S,b=>b.neto),iv:sum(S,b=>b.iva),sm:sum(SM,b=>b.total),pm:sum(PA,p=>p.monto)};
+ const br=(l,r,b)=>'<tr'+(b?' class="tot"':'')+'><td>'+l+'</td><td class="n">'+num(r.n)+'</td><td class="n">'+clp(r.ef)+'</td><td class="n">'+clp(r.tj)+'</td><td class="n">'+clp(r.m)+'</td>'+(hasK?'<td class="n">'+clp(r.ka)+'</td>'+dcG(r.tk-r.ka):'')+(hasPA?'<td class="n">'+clp(r.pm)+'</td>'+dcG(r.sm-r.pm):'')+'</tr>';
+ $('tBOd').innerHTML='<thead><tr><th>Día</th><th class="n">Boletas</th><th class="n">$ Efectivo</th><th class="n">$ Tarjeta</th><th class="n">$ Total</th>'+(hasK?'<th class="n">$ Klap aprobado</th><th class="n">Dif. tarjeta − Klap</th>':'')+(hasPA?'<th class="n">$ ParkingApp</th><th class="n">Diferencia</th>':'')+'</tr></thead><tbody>'+bd.map(r=>br(dIdx(r.d),r)).join('')+br('TOTAL',bt,1)+'</tbody>';
  const bc=[...grp(S,b=>(sucs.length>1?b.suc+' · ':'')+b.caja).entries()].map(([k,a])=>({k,n:a.length,ef:sum(a.filter(b=>b.fp==='Efectivo'),b=>b.total),tj:sum(a.filter(b=>b.fp==='Tarjeta'),b=>b.total),m:sum(a,b=>b.total)})).sort((a,b)=>b.m-a.m);
  $('tBOc').innerHTML='<thead><tr><th>Caja</th><th class="n">Boletas</th><th class="n">$ Efectivo</th><th class="n">$ Tarjeta</th><th class="n">$ Total</th></tr></thead><tbody>'+bc.map(r=>'<tr><td>'+esc(r.k)+'</td><td class="n">'+num(r.n)+'</td><td class="n">'+clp(r.ef)+'</td><td class="n">'+clp(r.tj)+'</td><td class="n">'+clp(r.m)+'</td></tr>').join('')+'<tr class="tot"><td>TOTAL</td><td class="n">'+num(S.length)+'</td><td class="n">'+clp(bt.ef)+'</td><td class="n">'+clp(bt.tj)+'</td><td class="n">'+clp(tot)+'</td></tr></tbody>';
  const be=[...grp(S,b=>b.env+'|'+b.rep).entries()].map(([k,a])=>[k.split('|'),a.length]).sort((a,b)=>b[1]-a[1]);
  //'<thead><tr><th>Estado envío</th><th>Estado reporte</th><th class="n">Boletas</th></tr></thead><tbody>'+be.map(r=>'<tr><td>'+esc(r[0][0])+'</td><td>'+esc(r[0][1])+'</td><td class="n">'+num(r[1])+'</td></tr>').join('')+'</tbody>';
  const bT=a=>'<table class="stack"><thead><tr><th>Folio</th><th>Emisión</th><th>Caja</th><th>Forma de pago</th><th class="n">Total</th><th>Pago ParkingApp</th><th class="n">$ ParkingApp</th><th>Medio ParkingApp</th></tr></thead><tbody>'+a.slice(0,300).map(b=>{const p=BM.bp.get(b.key);return'<tr><td>'+esc(b.folio)+'</td><td>'+dmyh(b.f)+'</td><td>'+esc(b.caja)+'</td><td>'+esc(b.fp)+'</td><td class="n">'+clp(b.total)+'</td><td>'+esc(p?p.id:'')+'</td><td class="n">'+(p?clp(p.monto):'')+'</td><td>'+esc(p?p.medio:'')+'</td></tr>'}).join('')+'</tbody></table>'+capG(a,300);
  const pT=a=>'<table class="stack"><thead><tr><th>Fecha</th><th>ID pago</th><th>Dispositivo</th><th>Patente</th><th class="n">Monto</th><th>Medio</th><th>Folio</th></tr></thead><tbody>'+a.slice(0,300).map(p=>'<tr><td>'+dmyh(p.f)+'</td><td>'+esc(p.id)+'</td><td>'+esc(p.dev)+'</td><td>'+esc(p.pat)+'</td><td class="n">'+clp(p.monto)+'</td><td>'+esc(p.medio)+'</td><td>'+esc(p.folio||'(sin folio)')+'</td></tr>').join('')+'</tbody></table>'+capG(a,300);
+ const kT=a=>'<table class="stack"><thead><tr><th>Fecha</th><th>Terminal</th><th class="n">Monto</th><th>Autorización</th><th>Tarjeta</th></tr></thead><tbody>'+a.slice(0,300).map(x=>'<tr><td>'+dmyh(x.f)+'</td><td>'+esc(x.term)+'</td><td class="n">'+clp(x.monto)+'</td><td>'+esc(x.auth)+'</td><td>'+esc(x.marca+' '+x.nro)+'</td></tr>').join('')+'</tbody></table>'+capG(a,300);
+ const kHtml=hasK?blkG('Boletas con tarjeta sin transacción Klap','Boletas pagadas con tarjeta sin una transacción aprobada de Klap del mismo monto (±15 min) en la sucursal asociada.',tSinK.length,bT(tSinK))+blkG('Transacciones Klap sin boleta','Cobros aprobados en Klap sin boleta con tarjeta del mismo monto (±15 min).',kSinB.length,kT(kSinB)):'';
  const conMsg=S.filter(b=>b.msg);
- $('dBO').innerHTML=(hasPA?blkG('Pagos con cobro sin boleta en el monitor','Pagos exitosos de ParkingApp cuyo folio no aparece en el monitor de boletas (o que no tienen folio).',pSin.length,pT(pSin))+
+ $('dBO').innerHTML=kHtml+(hasPA?blkG('Pagos con cobro sin boleta en el monitor','Pagos exitosos de ParkingApp cuyo folio no aparece en el monitor de boletas (o que no tienen folio).',pSin.length,pT(pSin))+
    blkG('Boletas sin pago en ParkingApp','Boletas emitidas cuyo folio no corresponde a ningún pago exitoso de ParkingApp cargado.',bSin.length,bT(bSin))+
    blkG('Monto distinto entre boleta y pago','Mismo folio, distinto monto.',mDif.length,bT(mDif))+
    blkG('Forma de pago distinta','La boleta dice efectivo y el pago tarjeta, o al revés.',fDif.length,bT(fDif)):'');
- return{bd,bt,bc,be,pSin,bSin,mDif,fDif,hasPA,K};
+ return{bd,bt,bc,be,pSin,bSin,mDif,fDif,hasPA,K,hasK,tSinK,kSinB};
 }
 
 function renderTX(de,ha,fs){
@@ -913,7 +944,8 @@ function toXlsx(){
   add('Klap diferencias',[['Tipo','Fecha','Sucursal','Dirección','Terminal / Dispositivo','Monto','Autorización','Marca','Tarjeta','Estado','Respuesta / ID pago'],...Q.sinPA.map(x=>['Klap sin ParkingApp',...kr(x)]),...Q.sinKL.map(p=>['ParkingApp sin Klap',dmyh(p.f),p.suc,'',p.dev,p.monto,p.auth,'',p.nro,'',p.id]),...Q.dif.map(x=>['Monto distinto',...kr(x)])]);}
  if(L.bo){const Q=L.bo,br=b=>{const p=BM.bp.get(b.key);return[b.folio,dmyh(b.f),b.suc,b.caja,b.fp,b.total,p?p.id:'',p?p.monto:'',p?p.medio:'']};
   add('Boletas resumen',[['Indicador','Valor'],...Q.K.map(k=>[k[0],k[1]]),[],['Caja','Boletas','$ Efectivo','$ Tarjeta','$ Total'],...Q.bc.map(r=>[r.k,r.n,r.ef,r.tj,r.m])]);
-  add('Boletas por día',[['Día','Boletas','$ Efectivo','$ Tarjeta','$ Total','$ ParkingApp','Diferencia'],...Q.bd.map(r=>[dIdx(r.d),r.n,r.ef,r.tj,r.m,Q.hasPA?r.pm:'',Q.hasPA?r.sm-r.pm:''])]);
+  add('Boletas por día',[['Día','Boletas','$ Efectivo','$ Tarjeta','$ Total','$ Klap aprobado','Dif. tarjeta − Klap','$ ParkingApp','Diferencia'],...Q.bd.map(r=>[dIdx(r.d),r.n,r.ef,r.tj,r.m,Q.hasK?r.ka:'',Q.hasK?r.tk-r.ka:'',Q.hasPA?r.pm:'',Q.hasPA?r.sm-r.pm:''])]);
+  if(Q.hasK)add('Boletas vs Klap',[['Tipo','Fecha','Folio / Terminal','Caja / Autorización','Monto'],...Q.tSinK.map(b=>['Boleta tarjeta sin Klap',dmyh(b.f),b.folio,b.caja,b.total]),...Q.kSinB.map(x=>['Klap sin boleta',dmyh(x.f),x.term,x.auth,x.monto])]);
   if(Q.hasPA)add('Boletas diferencias',[['Tipo','Folio','Emisión','Sucursal','Caja','Forma de pago','Total boleta','ID pago','$ ParkingApp','Medio ParkingApp'],...Q.bSin.map(b=>['Boleta sin pago',...br(b)]),...Q.mDif.map(b=>['Monto distinto',...br(b)]),...Q.fDif.map(b=>['Forma de pago distinta',...br(b)]),...Q.pSin.map(p=>['Pago sin boleta',p.folio,dmyh(p.f),p.suc,p.dev,'',p.monto,p.id,p.monto,p.medio])]);}
  if(L.ps){const Q=L.ps;
   add('Payscan por sucursal',[['Sucursal Payscan','Sucursal ParkingApp','Pagos ParkingApp','$ Total ParkingApp','Trans. Payscan','$ Tarjeta (Payscan)','$ Efectivo calculado'],...Q.bs.map(b=>[b.k,b.ps2,b.ps2?b.pn:'',b.ps2?b.pm:'',b.n,b.m,b.ps2?b.pm-b.m:''])]);
@@ -949,7 +981,7 @@ $('bCopy').addEventListener('click',async()=>{
  const L=last;let t=$('tit').textContent+'\n'+L.K.map(k=>k[0]+': '+k[1]).join('\n')+'\n\nPor dispositivo\n'+L.dev.map(d=>d.k+'\t'+d.n+'\t'+clp(d.m)).join('\n')+'\n\nAlertas\n'+L.A.map(a=>a.t+': '+(a.rows||a.des||[]).length).join('\n');
  try{await navigator.clipboard.writeText(t);$('msg').textContent='Resumen copiado.'}catch(e){$('msg').textContent='No se pudo copiar.'}
 });
-$('bClr').addEventListener('click',()=>{KL=new Map();BO=new Map();KM={psm:new Map(),pm:new Map(),map:new Map(),devs:new Map()};BM={map:new Map(),bp:new Map(),pb:new Map()};PATU=[];$('qPat').value='';PAG=new Map();DES=new Map();PS=new Map();TX=new Map();MT={psm:new Map(),pm:new Map(),map:new Map(),devs:new Map()};FILES=[];['fDe','fHa'].forEach(i=>$(i).value='');fillFilters();render()});
+$('bClr').addEventListener('click',()=>{BKM={bk:new Map(),kb:new Map()};KL=new Map();BO=new Map();KM={psm:new Map(),pm:new Map(),map:new Map(),devs:new Map()};BM={map:new Map(),bp:new Map(),pb:new Map()};PATU=[];$('qPat').value='';PAG=new Map();DES=new Map();PS=new Map();TX=new Map();MT={psm:new Map(),pm:new Map(),map:new Map(),devs:new Map()};FILES=[];['fDe','fHa'].forEach(i=>$(i).value='');fillFilters();render()});
 const later=f=>{$('msg').textContent='Calculando…';setTimeout(f,20)};
 $('fSuc').addEventListener('change',()=>{fillDev();later(render)});
 $('qPat').addEventListener('input',renderPat);
