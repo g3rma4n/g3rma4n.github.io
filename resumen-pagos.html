@@ -906,9 +906,23 @@ function renderPat(){
  const row=g=>'<tr><td><b>'+esc(fp(g.k))+'</b></td><td class="n">'+num(g.n)+'</td><td class="n">'+clp(g.m)+'</td><td>'+esc(g.tipos)+'</td><td>'+dmyh(g.f1)+'</td><td>'+dmyh(g.f2)+'</td></tr>';
  let h='<p class="note">'+num(G.length)+' patentes con descuento · '+num(PATU.length)+' usos en el período'+(PATU.sinPat?' ('+num(PATU.sinPat)+' usos más sin patente identificada)':'')+'. '+(q?num(L.length)+' coinciden con «'+esc(q)+'».':'Se muestran las 50 con más usos; escribe una patente para buscarla.')+'</p>'+
   '<div class="scroll"><table class="stack"><thead><tr><th>Patente</th><th class="n">Usos</th><th class="n">$ Descontado</th><th>Tipos de descuento</th><th>Primer uso</th><th>Último uso</th></tr></thead><tbody>'+L.slice(0,50).map(row).join('')+'</tbody></table></div>';
- const ex=q&&L.length<=3?L:[];
- for(const g of ex)h+='<h3 style="margin-top:16px">Detalle '+esc(fp(g.k))+': '+num(g.n)+' usos · '+clp(g.m)+'</h3><div class="scroll"><table class="stack"><thead><tr><th>Fecha</th><th>Tipo</th><th>Cupón / código</th><th class="n">$ Descuento</th><th>Transacción</th><th>Origen</th></tr></thead><tbody>'+
-  g.a.map(u=>'<tr><td>'+dmyh(u.f)+'</td><td>'+esc(u.tipo)+'</td><td>'+esc(u.cup)+'</td><td class="n">'+clp(u.m)+'</td><td>'+esc(u.tx)+'</td><td>'+esc(u.src)+'</td></tr>').join('')+'</tbody></table></div>';
+ const ex=q&&L.length<=3?(L.filter(g=>g.k===q).length?L.filter(g=>g.k===q):L):[];
+ const per=($('fDe').value?dmy(D($('fDe').value.split('-').reverse().join('-'))):'inicio')+' al '+($('fHa').value?dmy(D($('fHa').value.split('-').reverse().join('-'))):'hoy');
+ for(const g of ex){
+  const byD=[...grp(g.a,u=>ymd(u.f)).entries()].sort();let acc=0;
+  g.dias=byD.map(([d,a])=>{const m=sum(a,u=>u.m);acc+=m;return{d,n:a.length,m,acc,tipos:[...new Set(a.map(u=>u.tipo))].join(', ')}});
+  h+='<div class="patRep" style="margin-top:18px;border:1px solid var(--line);border-radius:12px;padding:16px">'+
+   '<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between"><h3 style="margin:0">Patente '+esc(fp(g.k))+'</h3><button class="pri" data-pdf="'+esc(g.k)+'">Descargar PDF</button></div>'+
+   '<p class="note">Período: '+esc(per)+($('fSuc').value?' · Sucursal: '+esc($('fSuc').value.replace(/^(ps|kl|bo):/,'')):'')+'</p>'+
+   '<div class="kp" style="margin:10px 0 14px">'+kpG([['Usos de descuento',num(g.n),'big'],['Monto descontado acumulado',clp(g.m),'mid'],['Días con uso',num(g.dias.length),''],['Promedio por uso',clp(g.n?g.m/g.n:0),''],['Tipos',g.tipos,'']])+'</div>'+
+   '<h3>Uso por día</h3><div class="scroll"><table class="stack"><thead><tr><th>Día</th><th class="n">Usos</th><th class="n">$ Descuento del día</th><th class="n">$ Acumulado</th><th>Tipo</th></tr></thead><tbody>'+
+   g.dias.map(r=>'<tr><td>'+dIdx(r.d)+'</td><td class="n">'+num(r.n)+'</td><td class="n">'+clp(r.m)+'</td><td class="n"><b>'+clp(r.acc)+'</b></td><td>'+esc(r.tipos)+'</td></tr>').join('')+
+   '<tr class="tot"><td>TOTAL</td><td class="n">'+num(g.n)+'</td><td class="n">'+clp(g.m)+'</td><td class="n">'+clp(g.m)+'</td><td></td></tr></tbody></table></div>'+
+   '<details style="margin-top:10px"><summary>Ver cada uso ('+num(g.n)+')</summary><div class="scroll"><table class="stack"><thead><tr><th>Fecha</th><th>Tipo</th><th>Cupón / código</th><th class="n">$ Descuento</th><th>Transacción</th><th>Origen</th></tr></thead><tbody>'+
+   g.a.map(u=>'<tr><td>'+dmyh(u.f)+'</td><td>'+esc(u.tipo)+'</td><td>'+esc(u.cup)+'</td><td class="n">'+clp(u.m)+'</td><td>'+esc(u.tx)+'</td><td>'+esc(u.src)+'</td></tr>').join('')+'</tbody></table></div></details></div>';
+ }
+ if(q&&!ex.length&&L.length>3)h+='<p class="note">Escribe la patente completa para ver su detalle y descargar el PDF.</p>';
+ window._PG={G,per};
  $('pRes').innerHTML=h;
  return G;
 }
@@ -969,6 +983,43 @@ function toXlsx(){
  return XLSX.write(wb,{type:'array',bookType:'xlsx',compression:true});
 }
 
+async function saveBlob(name,blob,label){
+ if(!window.claude){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);$('msg').textContent=label+' descargado.';return}
+ try{const dl=await window.claude.use('downloads');if(!dl)throw{code:'unavailable'};await dl.save({filename:name,data:blob});$('msg').textContent=label+' guardado.'}
+ catch(e){$('msg').textContent=e&&e.code==='declined'?'Descarga cancelada.':'La descarga no está disponible en esta vista.'}
+}
+const loadJs=u=>new Promise((ok,ko)=>{const x=document.createElement('script');x.src=u;x.onload=ok;x.onerror=()=>ko(new Error('No se pudo cargar '+u));document.head.appendChild(x)});
+async function patPDF(pat){
+ const W=window._PG;if(!W)return;const g=W.G.find(x=>x.k===pat);if(!g)return;
+ $('msg').textContent='Generando PDF…';
+ try{
+  if(!window.jspdf)await loadJs('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js');
+  if(!window.jspdf.jsPDF.API.autoTable)await loadJs('https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js');
+ }catch(e){$('msg').textContent='No se pudo cargar el generador de PDF (revisa la conexión a internet).';return}
+ const fp=p=>p.length===6?p.slice(0,2)+'-'+p.slice(2,4)+'-'+p.slice(4):p;
+ const doc=new window.jspdf.jsPDF({unit:'pt',format:'a4'}),PW=doc.internal.pageSize.getWidth(),M=40;
+ try{const im=document.querySelector('header .brand img');const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;c.getContext('2d').drawImage(im,0,0);
+  const hh=52,ww=hh*im.naturalWidth/im.naturalHeight;doc.addImage(c.toDataURL('image/png'),'PNG',M,30,ww,hh)}catch(e){}
+ doc.setFont('helvetica','bold');doc.setFontSize(18);doc.setTextColor(43,43,43);doc.text('Uso de descuentos',M+70,52);
+ doc.setFontSize(13);doc.text('Patente '+fp(g.k),M+70,72);
+ doc.setFont('helvetica','normal');doc.setFontSize(9);doc.setTextColor(109,110,112);
+ const suc=$('fSuc').value.replace(/^(ps|kl|bo):/,'');
+ doc.text('Período: '+W.per+(suc?'  ·  Sucursal: '+suc:'')+'  ·  Generado: '+dmyh(new Date()),M,100);
+ doc.setFillColor(255,210,0);doc.rect(M,108,PW-2*M,3,'F');
+ const box=(x,l,v)=>{doc.setFillColor(239,239,239);doc.roundedRect(x,122,(PW-2*M-24)/4,52,6,6,'F');doc.setTextColor(43,43,43);doc.setFont('helvetica','bold');doc.setFontSize(14);doc.text(v,x+10,145);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(90,90,90);doc.text(l,x+10,162)};
+ const bw=(PW-2*M-24)/4;box(M,'Usos de descuento',num(g.n));box(M+bw+8,'Monto descontado acumulado',clp(g.m));box(M+2*(bw+8),'Días con uso',num(g.dias.length));box(M+3*(bw+8),'Promedio por uso',clp(g.n?g.m/g.n:0));
+ doc.setFontSize(8.5);doc.setTextColor(90,90,90);doc.text(doc.splitTextToSize('Tipos de descuento: '+g.tipos,PW-2*M),M,190);
+ const st={theme:'grid',styles:{font:'helvetica',fontSize:8.5,cellPadding:4,textColor:[43,43,43]},headStyles:{fillColor:[62,62,62],textColor:255},footStyles:{fillColor:[255,210,0],textColor:[43,43,43],fontStyle:'bold'},margin:{left:M,right:M}};
+ doc.setFont('helvetica','bold');doc.setFontSize(11);doc.setTextColor(43,43,43);doc.text('Uso por día',M,214);
+ doc.autoTable(Object.assign({},st,{startY:220,head:[['Día','Usos','Descuento del día','Acumulado','Tipo']],body:g.dias.map(r=>[dIdx(r.d),num(r.n),clp(r.m),clp(r.acc),r.tipos]),foot:[['TOTAL',num(g.n),clp(g.m),clp(g.m),'']],
+  columnStyles:{1:{halign:'right'},2:{halign:'right'},3:{halign:'right',fontStyle:'bold'}}}));
+ let y=doc.lastAutoTable.finalY+24;if(y>760){doc.addPage();y=50}
+ doc.setFont('helvetica','bold');doc.setFontSize(11);doc.text('Detalle de cada uso',M,y);
+ doc.autoTable(Object.assign({},st,{startY:y+6,head:[['Fecha','Tipo','Cupón / código','Descuento','Transacción']],body:g.a.map(u=>[dmyh(u.f),u.tipo,u.cup||'',clp(u.m),u.tx||'']),columnStyles:{3:{halign:'right'}}}));
+ const np=doc.internal.getNumberOfPages();for(let i=1;i<=np;i++){doc.setPage(i);doc.setFontSize(8);doc.setTextColor(140);doc.text('Central Parking · Uso de descuentos · Patente '+fp(g.k),M,820);doc.text('Página '+i+' de '+np,PW-M,820,{align:'right'})}
+ await saveBlob('Descuentos patente '+fp(g.k)+'.pdf',doc.output('blob'),'PDF');
+}
+$('pRes').addEventListener('click',e=>{const b=e.target.closest('[data-pdf]');if(b)patPDF(b.dataset.pdf)});
 $('bXls').addEventListener('click',async()=>{
  $('msg').textContent='Generando Excel…';await new Promise(z=>setTimeout(z,30));
  const name='Resumen pagos '+($('fSuc').value||'todas')+' '+$('fDe').value+' a '+$('fHa').value+'.xlsx';
