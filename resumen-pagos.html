@@ -73,6 +73,7 @@ header p{color:#55565a;margin:10px 0 0;max-width:60ch}
 <div id="bar">
  <div class="wrap">
   <label>Sucursal<select id="fSuc"><option value="">Todas</option></select></label>
+  <label>Mes<select id="fMes"><option value="">Todo el período</option></select></label>
   <label>Desde<input id="fDe" type="date"></label>
   <label>Hasta<input id="fHa" type="date"></label>
   <label>Dispositivo<select id="fDev"><option value="">Todos</option></select></label>
@@ -161,7 +162,8 @@ td.neg{color:var(--acc);font-weight:600}td.pos{color:var(--ok);font-weight:600}
    <h3 style="margin-top:16px">Por día</h3><div class="scroll"><table id="tX" class="stack"></table></div>
    <div id="aX"></div>
   </div>
-  <h3 style="margin-top:22px">Por día</h3><div class="scroll"><table id="tTXd" class="stack"></table></div>
+  <div id="txMesW"><h3 style="margin-top:22px">Por mes</h3><div class="scroll"><table id="tTXm" class="stack"></table></div></div>
+  <h3 style="margin-top:22px">Por día</h3><div class="scroll" style="max-height:520px;overflow-y:auto"><table id="tTXd" class="stack"></table></div>
   <div class="two" style="margin-top:22px">
    <div><h3>Entradas por hora</h3><div class="hrs" id="txH"></div><div class="hl" id="txHl"></div><p class="note" id="txHn"></p></div>
    <div><h3>Estadía</h3><div class="rows" id="txE"></div></div>
@@ -485,6 +487,12 @@ function fillFilters(){
  fillDev();
  const ds=P.map(p=>p.f).concat([...PS.values()].map(x=>x.f),[...TX.values()].map(t=>t.fs||t.fe),[...DES.values()].flatMap(d=>[d.fc,d.fu]),[...KL.values()].map(x=>x.f),[...BO.values()].map(x=>x.fe)).filter(Boolean).sort((a,b)=>a-b);
  if(ds.length&&!$('fDe').value){$('fDe').value=ymd(ds[0]);$('fHa').value=ymd(ds[ds.length-1])}
+ {const MN=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+  window._RANGE=ds.length?[ymd(ds[0]),ymd(ds[ds.length-1])]:null;
+  const ms=new Set();for(const d of ds){const k=ymd(d).slice(0,7);ms.add(k)}
+  const sm=$('fMes'),cur=sm.value,L=[...ms].filter(Boolean).sort();
+  sm.innerHTML='<option value="">Todo el período</option>'+L.map(k=>'<option value="'+k+'">'+MN[+k.slice(5)-1]+' '+k.slice(0,4)+'</option>').join('');
+  sm.value=L.includes(cur)?cur:'';sm.closest('label').classList.toggle('hide',L.length<2)}
  $('files').innerHTML=FILES.map(f=>'<span class="chip">'+esc(f.name)+' · '+esc(f.tipo)+' · '+num(f.n)+' filas</span>').join('');
 }
 
@@ -811,6 +819,11 @@ function renderTX(de,ha,fs,fd){
  const tot={l:'TOTAL'};['ent','sal','n','ef','tj','m','ds','adm','sal2'].forEach(k=>tot[k]=sum(bd,r=>r[k]));
  $('tTXd').innerHTML='<thead><tr><th>Día</th><th class="n">Entradas</th><th class="n">Salidas</th><th class="n">Con cobro</th><th class="n">$ Efectivo</th><th class="n">$ Tarjeta</th><th class="n">$ Cobrado</th><th class="n">$ Descuentos</th><th class="n">Cierres adm.</th><th class="n">$ Saldo adm.</th></tr></thead><tbody>'+
   bd.map(r=>tr(Object.assign({l:dmy(D(r.d.split('-').reverse().join('-')))},r))).join('')+tr(tot,1)+'</tbody>';
+ {const MN=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+  const mm=[...grp(bd,r=>r.d.slice(0,7)).entries()].sort().map(([k,a])=>{const r={l:MN[+k.slice(5)-1]+'-'+k.slice(0,4)};['ent','sal','n','ef','tj','m','ds','adm','sal2'].forEach(x=>r[x]=sum(a,z=>z[x]));return r});
+  $('txMesW').classList.toggle('hide',mm.length<2);
+  $('tTXm').innerHTML='<thead><tr><th>Mes</th><th class="n">Entradas</th><th class="n">Salidas</th><th class="n">Con cobro</th><th class="n">$ Efectivo</th><th class="n">$ Tarjeta</th><th class="n">$ Cobrado</th><th class="n">$ Descuentos</th><th class="n">Cierres adm.</th><th class="n">$ Saldo adm.</th></tr></thead><tbody>'+mm.map(r=>tr(r)).join('')+tr(tot,1)+'</tbody>';
+  window._TXM=mm;}
  const H=Array.from({length:24},(_,h)=>T.filter(t=>t.fe&&t.fe.getHours()===h).length),mx=Math.max(1,...H),pk=H.indexOf(Math.max(...H));
  $('txH').innerHTML=H.map((v,h)=>'<i'+(h===pk?' class="pk"':'')+' title="'+h+':00 · '+v+' entradas" style="height:'+(v/mx*100)+'%"></i>').join('');
  $('txHl').innerHTML=H.map((_,h)=>'<span>'+(h%3===0?h:'')+'</span>').join('');
@@ -970,6 +983,7 @@ function toXlsx(){
   add('Payscan no aprobadas',[['Fecha','Sucursal','Ubicación','Serial POS','Monto','Autorización','Marca','Últimos 4','Resultado'],...Q.NA.map(x=>[dmyh(x.f),x.suc,x.ubic,x.pos,x.monto,x.auth,x.marca,x.l4,x.res])]);}
  if(L.tx){const X=L.tx,dr=r=>[r.l||dmy(D(r.d.split('-').reverse().join('-'))),r.ent,r.sal,r.n,r.ef,r.tj,r.m,r.ds,r.adm,r.sal2];
   add('Transacciones resumen',[['Indicador','Valor'],...X.K.map(k=>[k[0],k[1]]),[],['Estadía','Transacciones'],...X.BK,[],['Hora entrada','Vehículos'],...X.H.map((v,h)=>[h+':00',v])]);
+  if(window._TXM&&window._TXM.length>1)add('Transacciones por mes',[['Mes','Entradas','Salidas','Con cobro','$ Efectivo','$ Tarjeta','$ Cobrado','$ Descuentos','Cierres adm.','$ Saldo adm.'],...window._TXM.map(dr),dr(X.tot)]);
   add('Transacciones por día',[['Día','Entradas','Salidas','Con cobro','$ Efectivo','$ Tarjeta','$ Cobrado','$ Descuentos','Cierres adm.','$ Saldo adm.'],...X.bd.map(dr),dr(X.tot)]);
   add('Transacciones descuentos',[['Descuento','Trans.','$ Descontado'],...X.dd.map(r=>[r.k,r.n,r.m]),[],['Dispositivo salida','Trans.','$ Efectivo','$ Tarjeta','$ Cobrado'],...X.dv.map(r=>[r.k,r.n,r.ef,r.tj,r.m]),[],['Dueño de tarjeta','Pasadas'],...X.du.map(r=>[r.k,r.n])]);
   if(X.XR){const Z=X.XR,xr=r=>[r.te,r.pe,r.tt,r.pt,r.tm,r.pm,r.tm-r.pm],rr=(k,r)=>[k,r.t.id,r.t.pat,dmyh(r.t.fs),r.t.est,r.t.cob,r.t.mp,r.pm,r.ps.map(p=>p.id).join(', ')];
@@ -1089,7 +1103,12 @@ $('bClr').addEventListener('click',()=>{BKM={bk:new Map(),kb:new Map()};KL=new M
 const later=f=>{$('msg').textContent='Calculando…';setTimeout(f,20)};
 $('fSuc').addEventListener('change',()=>{fillDev();later(render)});
 $('qPat').addEventListener('input',renderPat);
-['fDev','fDe','fHa'].forEach(i=>$(i).addEventListener('change',()=>later(render)));
+['fDev'].forEach(i=>$(i).addEventListener('change',()=>later(render)));
+['fDe','fHa'].forEach(i=>$(i).addEventListener('change',()=>{$('fMes').value='';later(render)}));
+$('fMes').addEventListener('change',()=>{const v=$('fMes').value,R0=window._RANGE;
+ if(v){const y=+v.slice(0,4),m=+v.slice(5);const last=new Date(y,m,0).getDate();$('fDe').value=v+'-01';$('fHa').value=v+'-'+String(last).padStart(2,'0')}
+ else if(R0){$('fDe').value=R0[0];$('fHa').value=R0[1]}
+ later(render)});
 $('fi').addEventListener('change',e=>{load([...e.target.files]);e.target.value=''});
 const dz=$('drop');
 ['dragenter','dragover'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('on')}));
