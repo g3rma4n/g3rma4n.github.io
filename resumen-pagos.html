@@ -91,7 +91,8 @@ header p{color:#55565a;margin:10px 0 0;max-width:60ch}
 .kp div{background:var(--bg);padding:16px;border:1px solid var(--line);border-radius:12px}
 .kp b{display:block;font:700 clamp(22px,2.6vw,28px)/1.15 "Space Grotesk",sans-serif;overflow-wrap:anywhere}
 .kp span{font-size:13px;color:var(--mut)}
-.kp .big{background:var(--yel);color:#2b2b2b;border-color:var(--yel)}.kp .big span{color:#3e3e3e}.kp .mid{background:var(--brand2);border-color:var(--brand2)}
+.kp .big{background:var(--yel);color:#2b2b2b;border-color:var(--yel)}.kp .big span{color:#3e3e3e}header .hrow,.hrow{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:12px}.hrow h2{margin:0}.pdfb{font-size:14px}
+.kp .mid{background:var(--brand2);border-color:var(--brand2)}
 </style>
 <main class="wrap">
  <div id="empty">
@@ -105,7 +106,7 @@ header p{color:#55565a;margin:10px 0 0;max-width:60ch}
 
  <div id="out" class="hide">
  <section class="pa">
-  <h2 id="tit">Resumen</h2>
+  <div class="hrow"><h2 id="tit">Resumen</h2><button class="pdfb" data-sec="pagos">Descargar PDF</button></div>
   <div class="kp" id="kpi"></div>
  </section>
 
@@ -115,7 +116,7 @@ header p{color:#55565a;margin:10px 0 0;max-width:60ch}
 td.neg{color:var(--acc);font-weight:600}td.pos{color:var(--ok);font-weight:600}
 </style>
  <section id="sPS" class="hide">
-  <h2>Cuadratura Payscan vs ParkingApp</h2>
+  <div class="hrow"><h2>Cuadratura Payscan vs ParkingApp</h2><button class="pdfb" data-sec="sPS">Descargar PDF</button></div>
   <p class="note" id="psNote"></p>
   <div class="kp" id="kPS"></div>
   <h3>Por sucursal</h3><div class="scroll"><table id="tPSs" class="stack"></table></div>
@@ -126,7 +127,7 @@ td.neg{color:var(--acc);font-weight:600}td.pos{color:var(--ok);font-weight:600}
  </section>
 
  <section id="sKL" class="hide">
-  <h2 id="klTit">Klap (transacciones aprobadas)</h2>
+  <div class="hrow"><h2 id="klTit">Klap (transacciones aprobadas)</h2><button class="pdfb" data-sec="sKL">Descargar PDF</button></div>
   <p class="note" id="klNote"></p>
   <div class="kp" id="kKL"></div>
   <h3 style="margin-top:22px">Por sucursal</h3><div class="scroll"><table id="tKLs" class="stack"></table></div>
@@ -140,7 +141,7 @@ td.neg{color:var(--acc);font-weight:600}td.pos{color:var(--ok);font-weight:600}
  </section>
 
  <section id="sBO" class="hide">
-  <h2 id="boTit">Boletas electrónicas (monitor SII)</h2>
+  <div class="hrow"><h2 id="boTit">Boletas electrónicas (monitor SII)</h2><button class="pdfb" data-sec="sBO">Descargar PDF</button></div>
   <p class="note" id="boNote"></p>
   <div id="boMap" style="margin:8px 0 14px"></div>
   <div class="kp" id="kBO"></div>
@@ -150,7 +151,7 @@ td.neg{color:var(--acc);font-weight:600}td.pos{color:var(--ok);font-weight:600}
  </section>
 
  <section id="sTX" class="hide">
-  <h2 id="txTit">Transacciones (entradas y salidas)</h2>
+  <div class="hrow"><h2 id="txTit">Transacciones (entradas y salidas)</h2><button class="pdfb" data-sec="sTX">Descargar PDF</button></div>
   <p class="note">Los montos se cuentan por fecha de salida (o de entrada si el vehículo no ha salido). Solo suman las transacciones cerradas.</p>
   <div class="kp" id="kTX"></div>
   <div id="xP" class="hide">
@@ -232,8 +233,8 @@ td.neg{color:var(--acc);font-weight:600}td.pos{color:var(--ok);font-weight:600}
 .okm{border-left-color:var(--ok)}
 details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
 </style>
- <section class="pad">
-  <h2>Descuentos</h2>
+ <section class="pad" id="sDesc">
+  <div class="hrow"><h2>Descuentos</h2><button class="pdfb" data-sec="sDesc">Descargar PDF</button></div>
   <div class="kp" id="kDesc"></div>
   <div id="dDesc"></div>
   <div id="pDesc" class="hide">
@@ -469,7 +470,7 @@ async function load(list){
 
 function fillDev(){
  const fs=$('fSuc').value,s=$('fDev'),cur=s.value;
- const v=[...new Set([...PAG.values()].filter(p=>!EXCL(p)&&(!fs||p.suc===fs)).map(p=>p.dev))].sort((a,b)=>a.localeCompare(b,'es',{sensitivity:'base'}));
+ const v=[...new Set([...PAG.values()].filter(p=>!EXCL(p)&&(!fs||p.suc===fs)).map(p=>p.dev).concat([...TX.values()].filter(t=>!fs||t.suc===fs).flatMap(t=>[t.devS,t.devE]).filter(x=>x&&x!=='(sin dispositivo)'&&x!=='0')))].sort((a,b)=>a.localeCompare(b,'es',{sensitivity:'base'}));
  s.innerHTML='<option value="">Todos</option>'+v.map(x=>'<option>'+esc(x)+'</option>').join('');
  s.value=v.includes(cur)?cur:'';
 }
@@ -633,7 +634,7 @@ function render(){
  }
  last={P,tot,K,dias,H,dev,med,tj,sucs,PD,Dl,Du,A,DX};
  last.ps=psr;
- last.tx=renderTX(de,ha,fs);
+ last.tx=renderTX(de,ha,fs,fd);
  last.kl=renderKL(de,ha,fs,inF);
  last.bo=renderBO(de,ha,fs,inF);
  $('alertas').innerHTML=A.map(a=>{const n=(a.rows||a.des||[]).length;if(!n)return'<div class="al okm"><h3>'+esc(a.t)+': sin casos</h3></div>';
@@ -786,11 +787,11 @@ function renderBO(de,ha,fs,inF){
  return{bd,bt,bc,be,pSin,bSin,mDif,fDif,hasPA,K,hasK,tSinK,kSinB};
 }
 
-function renderTX(de,ha,fs){
+function renderTX(de,ha,fs,fd){
  if(!TX.size){$('sTX').classList.add('hide');return null}
  $('sTX').classList.remove('hide');
  const dk=t=>ymd(t.fs||t.fe);
- const T=[...TX.values()].filter(t=>{const d=dk(t);return(!de||d>=de)&&(!ha||d<=ha)&&(!fs||t.suc===fs)});
+ const T=[...TX.values()].filter(t=>{const d=dk(t);return(!de||d>=de)&&(!ha||d<=ha)&&(!fs||t.suc===fs)&&(!fd||t.devS===fd||t.devE===fd)});
  const C=T.filter(t=>t.est==='Cerrado'),ADM=T.filter(t=>/administrativo/i.test(t.est)),PEN=T.filter(t=>/pendiente/i.test(t.est));
  const cob=C.filter(t=>t.cob>0),EF=cob.filter(t=>t.mp==='Efectivo'),TJ=cob.filter(t=>t.mp==='Tarjeta'),LIB=T.filter(t=>/liberad/i.test(t.tipo)),DS=T.filter(t=>t.desc>0);
  const cM=sum(C,t=>t.cob),efM=sum(EF,t=>t.cob),tjM=sum(TJ,t=>t.cob);
@@ -1019,6 +1020,58 @@ async function patPDF(pat){
  const np=doc.internal.getNumberOfPages();for(let i=1;i<=np;i++){doc.setPage(i);doc.setFontSize(8);doc.setTextColor(140);doc.text('Central Parking · Uso de descuentos · Patente '+fp(g.k),M,820);doc.text('Página '+i+' de '+np,PW-M,820,{align:'right'})}
  await saveBlob('Descuentos patente '+fp(g.k)+'.pdf',doc.output('blob'),'PDF');
 }
+function pdfCollect(root){
+ const out=[],vis=e=>!e.classList.contains('hide')&&getComputedStyle(e).display!=='none';
+ const rowsOf=tb=>{const H=[...(tb.tHead?tb.tHead.rows[0].cells:[])].map(c=>c.textContent.trim());const B=[],F=[];const al=[...(tb.tHead?tb.tHead.rows[0].cells:[])].map(c=>c.classList.contains('n'));
+  for(const tr of tb.tBodies[0]?tb.tBodies[0].rows:[]){const r=[...tr.cells].map(c=>c.innerText.replace(/\s+/g,' ').trim());(tr.classList.contains('tot')?F:B).push(r);if(!al.length)[...tr.cells].forEach((c,i)=>al[i]=c.classList.contains('n'))}
+  return{H,B,F,al}};
+ const walk=el=>{for(const c of el.children){if(!vis(c)&&c.tagName!=='DETAILS')continue;const t=c.tagName;
+  if(t==='DETAILS'&&!c.open&&(c.closest('.al')||c.closest('.patRep'))){out.push({t:'p',x:'(Detalle disponible en la página y en el Excel.)'});continue}
+  if(t==='BUTTON'||t==='INPUT'||t==='SCRIPT'||t==='STYLE'||t==='SUMMARY')continue;
+  if(t==='H2'||t==='H3'){out.push({t:'h',l:t==='H2'?1:2,x:c.textContent.trim()});continue}
+  if(c.classList.contains('kp')){const it=[...c.children].filter(vis).map(d=>[(d.querySelector('b')||{}).textContent||'',(d.querySelector('span')||{}).textContent||'',d.className]);if(it.length)out.push({t:'kp',it});continue}
+  if(t==='TABLE'){const r=rowsOf(c);if(r.B.length||r.F.length)out.push(Object.assign({t:'tb'},r));continue}
+  if(c.classList.contains('rows')){const B=[...c.querySelectorAll('.r')].map(r=>[r.children[0].textContent.trim(),r.children[2].textContent.trim()]);if(B.length)out.push({t:'tb',H:['',''],B,F:[],al:[false,true],nohead:1});continue}
+  if(c.classList.contains('hrs')||c.classList.contains('hl'))continue;
+  if(t==='P'){const x=c.textContent.trim();if(x)out.push({t:'p',x});continue}
+  if(t==='LABEL'){const sel=c.querySelector('select');out.push({t:'p',x:c.textContent.replace(/\s+/g,' ').split(':')[0].trim()+': '+(sel&&sel.value?sel.value:'(sin asociar)')});continue}
+  walk(c)}};
+ walk(root);return out;
+}
+async function secPDF(key){
+ const map={pagos:[...document.querySelectorAll('section.pa'),$('sSuc')],sPS:[$('sPS')],sKL:[$('sKL')],sBO:[$('sBO')],sTX:[$('sTX')],sDesc:[$('sDesc')]};
+ const secs=(map[key]||[]).filter(e=>e&&!e.classList.contains('hide'));if(!secs.length)return;
+ $('msg').textContent='Generando PDF…';
+ try{if(!window.jspdf)await loadJs('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js');if(!window.jspdf.jsPDF.API.autoTable)await loadJs('https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js')}
+ catch(e){$('msg').textContent='No se pudo cargar el generador de PDF (revisa la conexión a internet).';return}
+ const items=secs.flatMap(pdfCollect),title=(items.find(i=>i.t==='h')||{x:'Resumen'}).x;
+ const doc=new window.jspdf.jsPDF({unit:'pt',format:'a4',orientation:'landscape'}),PW=doc.internal.pageSize.getWidth(),PH=doc.internal.pageSize.getHeight(),M=36;
+ try{const im=document.querySelector('header .brand img');const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;c.getContext('2d').drawImage(im,0,0);doc.addImage(c.toDataURL('image/png'),'PNG',M,24,44*im.naturalWidth/im.naturalHeight,44)}catch(e){}
+ const suc=$('fSuc').value.replace(/^(ps|kl|bo):/,''),dev=$('fDev').value;
+ const per=($('fDe').value?dmy(D($('fDe').value.split('-').reverse().join('-'))):'inicio')+' al '+($('fHa').value?dmy(D($('fHa').value.split('-').reverse().join('-'))):'hoy');
+ doc.setFont('helvetica','normal');doc.setFontSize(9);doc.setTextColor(109,110,112);
+ doc.text('Período: '+per+(suc?'  ·  Sucursal: '+suc:'')+(dev?'  ·  Dispositivo: '+dev:'')+'  ·  Generado: '+dmyh(new Date()),M+90,62);
+ doc.setFillColor(255,210,0);doc.rect(M,74,PW-2*M,3,'F');
+ let y=92,first=true;const need=h=>{if(y+h>PH-40){doc.addPage();y=40}};
+ const st={theme:'grid',styles:{font:'helvetica',fontSize:7.5,cellPadding:3,textColor:[43,43,43],overflow:'linebreak'},headStyles:{fillColor:[62,62,62],textColor:255,fontSize:7.5},footStyles:{fillColor:[255,210,0],textColor:[43,43,43],fontStyle:'bold'},margin:{left:M,right:M}};
+ for(const it of items){
+  if(it.t==='h'){if(first){doc.setFont('helvetica','bold');doc.setFontSize(17);doc.setTextColor(43,43,43);doc.text(it.x,M+90,46);first=false;continue}
+   need(it.l===1?40:28);y+=it.l===1?14:6;doc.setFont('helvetica','bold');doc.setFontSize(it.l===1?13:10.5);doc.setTextColor(43,43,43);doc.text(it.x,M,y);y+=8;continue}
+  if(it.t==='p'){doc.setFont('helvetica','normal');doc.setFontSize(7.5);doc.setTextColor(100,100,100);const L=doc.splitTextToSize(it.x,PW-2*M);need(L.length*9+4);doc.text(L,M,y+6);y+=L.length*9+6;continue}
+  if(it.t==='kp'){const per=6,gap=8,w=(PW-2*M-gap*(per-1))/per,h=44;
+   for(let i=0;i<it.it.length;i++){if(i%per===0){need(h+gap);if(i)y+=h+gap}const x=M+(i%per)*(w+gap),[v,l,cls]=it.it[i];
+    const big=/big/.test(cls),bad=/bad/.test(cls);doc.setFillColor(...(big?[255,210,0]:[239,239,239]));doc.roundedRect(x,y,w,h,5,5,'F');
+    doc.setFont('helvetica','bold');doc.setFontSize(10.5);doc.setTextColor(...(bad?[227,6,19]:[43,43,43]));doc.text(doc.splitTextToSize(v,w-12)[0],x+6,y+16);
+    doc.setFont('helvetica','normal');doc.setFontSize(6.5);doc.setTextColor(80,80,80);doc.text(doc.splitTextToSize(l,w-12).slice(0,3),x+6,y+26)}
+   y+=h+10;continue}
+  if(it.t==='tb'){const cs={};it.al.forEach((a,i)=>{if(a)cs[i]={halign:'right'}});const B=it.B.slice(0,1500);
+   need(40);doc.autoTable(Object.assign({},st,{startY:y,head:it.nohead?undefined:[it.H],body:B,foot:it.F.length?it.F:undefined,showFoot:'lastPage',columnStyles:cs,tableWidth:it.nohead?Math.min(PW-2*M,420):'auto'}));
+   y=doc.lastAutoTable.finalY+(it.B.length>1500?14:10);if(it.B.length>1500){doc.setFontSize(7);doc.setTextColor(120);doc.text('Se muestran 1.500 de '+num(it.B.length)+' filas; el Excel trae todas.',M,y-4)}}
+ }
+ const np=doc.internal.getNumberOfPages();for(let i=1;i<=np;i++){doc.setPage(i);doc.setFontSize(7.5);doc.setTextColor(140);doc.text('Central Parking · '+title,M,PH-18);doc.text('Página '+i+' de '+np,PW-M,PH-18,{align:'right'})}
+ await saveBlob(title.split(' · ')[0].replace(/[^\wÁÉÍÓÚáéíóúÑñ .-]/g,'').trim()+(suc?' '+suc.split(' — ')[0]:'')+' '+($('fDe').value||'')+' a '+($('fHa').value||'')+'.pdf',doc.output('blob'),'PDF');
+}
+document.addEventListener('click',e=>{const b=e.target.closest('.pdfb');if(b)secPDF(b.dataset.sec)});
 $('pRes').addEventListener('click',e=>{const b=e.target.closest('[data-pdf]');if(b)patPDF(b.dataset.pdf)});
 $('bXls').addEventListener('click',async()=>{
  $('msg').textContent='Generando Excel…';await new Promise(z=>setTimeout(z,30));
