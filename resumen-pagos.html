@@ -112,6 +112,7 @@ header p{color:#55565a;margin:10px 0 0;max-width:60ch}
  <section class="pa">
   <div class="hrow"><h2 id="tit">Resumen</h2><button class="pdfb" data-sec="pagos">Descargar PDF</button></div>
   <div class="kp" id="kpi"></div>
+  <div id="cuadre" class="hide" style="margin-top:20px"><h3>Cuadre de tarjetas: Rpay · Klap · Payscan</h3><p class="note">Informativo: estos montos no cambian la recaudación. Se calculan con los filtros de arriba, incluidos los de Payscan, Klap y Rpay.</p><div class="scroll"><table id="tCQ"></table></div><details style="margin-top:10px"><summary>Ver por día</summary><div class="scroll" style="max-height:480px;overflow-y:auto"><table id="tCQd" class="stack"></table></div></details></div>
  </section>
 
 <style>
@@ -689,6 +690,19 @@ function render(){
   A.push({t:'Cupón en pagos que no está en el reporte de descuentos',d:'El cupón aplicado no aparece en el reporte cargado (puede ser de otro periodo o de otro convenio).',rows:sinR});
  }
  last={P,tot,K,dias,H,dev,med,tj,sucs,PD,Dl,Du,A,DX};
+ {const PSA=psr&&!fd?psr.A:[],hR=X.length>0,hK=KL.size>0&&!fd,hP=PSA.length>0||(PS.size>0&&!fd),n=[hR,hK,hP].filter(Boolean).length;
+  let CQ=null;
+  if(n>=2){const rM=sum(X,p=>p.monto),kM=sum(KLA,x=>x.monto),pM=sum(PSA,x=>x.monto);
+   const rows=[];if(hR)rows.push(['Rpay (ParkingApp)',X.length,rM]);if(hK)rows.push(['Klap aprobadas',KLA.length,kM]);if(hP)rows.push(['Payscan aprobadas',PSA.length,pM]);
+   const dif=[];if(hR&&hK)dif.push(['Diferencia Klap − Rpay',kM-rM]);if(hR&&hP)dif.push(['Diferencia Payscan − Rpay',pM-rM]);if(hK&&hP)dif.push(['Diferencia Klap − Payscan',kM-pM]);
+   $('tCQ').innerHTML='<thead><tr><th>Medio</th><th class="n">Transacciones</th><th class="n">Monto</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+r[0]+'</td><td class="n">'+num(r[1])+'</td><td class="n">'+clp(r[2])+'</td></tr>').join('')+dif.map(d=>'<tr class="tot"><td>'+d[0]+'</td><td></td>'+dcG(d[1])+'</tr>').join('')+'</tbody>';
+   const gR=grp(X,p=>ymd(p.f)),gK=grp(KLA,x=>ymd(x.f)),gP=grp(PSA,x=>ymd(x.f)),ds=[...new Set([...gR.keys(),...gK.keys(),...gP.keys()])].filter(Boolean).sort();
+   const D=ds.map(d=>({d,r:sum(gR.get(d)||[],p=>p.monto),k:sum(gK.get(d)||[],x=>x.monto),p:sum(gP.get(d)||[],x=>x.monto)}));
+   const cols=[hR&&['$ Rpay','r'],hK&&['$ Klap','k'],hP&&['$ Payscan','p']].filter(Boolean),dc=[hR&&hK&&['Klap − Rpay',r=>r.k-r.r],hR&&hP&&['Payscan − Rpay',r=>r.p-r.r],hK&&hP&&['Klap − Payscan',r=>r.k-r.p]].filter(Boolean);
+   const row=(l,r,b)=>'<tr'+(b?' class="tot"':'')+'><td>'+l+'</td>'+cols.map(c=>'<td class="n">'+clp(r[c[1]])+'</td>').join('')+dc.map(c=>dcG(c[1](r))).join('')+'</tr>';
+   $('tCQd').innerHTML='<thead><tr><th>Día</th>'+cols.map(c=>'<th class="n">'+c[0]+'</th>').join('')+dc.map(c=>'<th class="n">'+c[0]+'</th>').join('')+'</tr></thead><tbody>'+D.map(r=>row(dIdx(r.d),r)).join('')+row('TOTAL',{r:rM,k:kM,p:pM},1)+'</tbody>';
+   CQ={rows,dif,D,cols,dc};}
+  $('cuadre').classList.toggle('hide',!CQ);last.cq=CQ;}
  last.ps=psr;
  last.tx=renderTX(de,ha,fs,fd);
  {const sec=$('sRP');if(!X.length){sec.classList.add('hide');last.rp=null}else{sec.classList.remove('hide');
@@ -1016,7 +1030,7 @@ function toXlsx(){
  const L=last,wb=XLSX.utils.book_new(),MAXR=60000,cut=[];
  const add=(n,a)=>{if(a.length>MAXR+1){cut.push(n+' ('+num(a.length-1)+' filas)');a=[['Este detalle tiene '+num(a.length-1)+' filas: es demasiado para exportarlo junto con el resto.'],['Para tenerlo, elige un período más corto en «Desde / Hasta» (hasta '+num(MAXR)+' filas) y exporta de nuevo.']]}
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(a),n)};
- add('Resumen',[['Resumen de pagos'],['Filtro',($('fSuc').value||'Todas las sucursales')+' · '+$('fDe').value+' a '+$('fHa').value],['Nota','Solo pagos con estado «Pago Exitoso». Se excluyen los pagos de dispositivos Rpay (ya contabilizados en otros equipos).'],[],['Indicador','Valor'],...L.K.map(k=>[k[0],k[1]]),[],['Archivos cargados'],...FILES.map(f=>[f.name,f.tipo,f.n])]);
+ add('Resumen',[['Resumen de pagos'],['Filtro',($('fSuc').value||'Todas las sucursales')+' · '+$('fDe').value+' a '+$('fHa').value],['Nota','Solo pagos con estado «Pago Exitoso». Se excluyen los pagos de dispositivos Rpay (ya contabilizados en otros equipos).'],[],['Indicador','Valor'],...L.K.map(k=>[k[0],k[1]]),...(L.cq?[[],['Cuadre de tarjetas (informativo)'],['Medio','Transacciones','Monto'],...L.cq.rows,...L.cq.dif.map(d=>[d[0],'',d[1]]),[],['Día',...L.cq.cols.map(c=>c[0]),...L.cq.dc.map(c=>c[0])],...L.cq.D.map(r=>[dIdx(r.d),...L.cq.cols.map(c=>r[c[1]]),...L.cq.dc.map(c=>c[1](r))])]:[]),[],['Archivos cargados'],...FILES.map(f=>[f.name,f.tipo,f.n])]);
  if(PAG.size){
  if(window._MR&&window._MR.MR.length>1){const {MR,MT2}=window._MR;add('Por mes',[['Mes','Pagos','Con cobro','$ Efectivo','$ Tarjeta','$ KLAP','$ Total','Promedio diario','$ Descuentos'],...MR.concat([MT2]).map(r=>[r.l,r.n,r.nc,r.ef,r.tj,r.kl,r.m,Math.round(r.d?r.m/r.d:0),r.ds])])}
  add('Por día',[['Día','Pagos','Monto'],...L.dias.map(([k,a])=>[dmy(D(k.split('-').reverse().join('-'))),a.length,sum(a,p=>p.monto)])]);
