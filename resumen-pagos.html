@@ -113,7 +113,7 @@ header p{color:#55565a;margin:10px 0 0;max-width:60ch}
 
 <style>
 #sPS h3{font-size:18px;margin:22px 0 8px}
-.kp .bad b{color:var(--acc)}.kp .good b{color:var(--ok)}
+.kp .info{border:1px dashed var(--yel);background:transparent}.kp .info b{color:light-dark(#2b2b2b,#ffd200)}.kp .bad b{color:var(--acc)}.kp .good b{color:var(--ok)}
 td.neg{color:var(--acc);font-weight:600}td.pos{color:var(--ok);font-weight:600}
 </style>
  <section id="sPS" class="hide">
@@ -545,10 +545,10 @@ function render(){
   ['Efectivo · '+num(efN)+' transacciones, '+num(efC)+' con cobro (sin Totem de Salida ni KLAP'+(adj||KSP.length?'; descontado lo pagado en '+[adj?'Payscan':'',KSP.length?'Klap':''].filter(Boolean).join(' y '):'')+')',clp(efM).replace('$-','-$'),2],
   [(adj?(TJ.length?'Tarjeta (Paybox + Payscan)':'Tarjeta (Payscan)'):'Tarjeta en tótems (Paybox)')+' · '+num(tjN)+' transacciones',clp(tjM),2],
   ['KLAP'+(KSP.length?' (incluye portal Klap)':'')+' · '+num(klN)+' transacciones',clp(klM),2],
-  ['Transacciones Parking App (efectivo + tarjeta + KLAP) · '+clp(efM+tjM+klM),num(efN+tjN+klN),2],['Pagos registrados',num(P.length)],['Pagos con cobro',num(con.length)],['Ticket promedio',clp(con.length?tot/con.length:0)],
+  ['Transacciones Parking App (efectivo + tarjeta + KLAP) · '+clp(efM+tjM+klM),num(efN+tjN+klN),2],...(X.length?[['Rpay · '+num(X.length)+' pagos (informativo: no se suma, ya está contado en otros equipos)',clp(sum(X,p=>p.monto)),5]]:[]),['Pagos registrados',num(P.length)],['Pagos con cobro',num(con.length)],['Ticket promedio',clp(con.length?tot/con.length:0)],
   ['Promedio diario',clp(dias.length?tot/dias.length:0)],['Estadía promedio',num(P.length?sum(P,p=>p.min)/P.length:0)+' min'],
   ['Pagos en $0',num(cero)],['Patentes liberadas',num(lib.length)],['Descuentos otorgados',clp(sum(P,p=>p.desc))],['Redondeo a favor cliente',clp(sum(P,p=>p.red))]];
- $('kpi').innerHTML=K.map(k=>'<div'+(k[2]===1?' class="big"':k[2]===2?' class="mid"':k[2]===3?' class="bad"':k[2]===4?' class="good"':'')+'><b>'+esc(k[1])+'</b><span>'+esc(k[0])+'</span></div>').join('');
+ $('kpi').innerHTML=K.map(k=>'<div'+(k[2]===1?' class="big"':k[2]===2?' class="mid"':k[2]===3?' class="bad"':k[2]===4?' class="good"':k[2]===5?' class="info"':'')+'><b>'+esc(k[1])+'</b><span>'+esc(k[0])+'</span></div>').join('');
 
  {const MN=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
   const isK2=p=>/klap/i.test(p.dev+' '+p.op);
