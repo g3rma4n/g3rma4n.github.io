@@ -223,6 +223,16 @@ td.neg{color:var(--acc);font-weight:600}td.pos{color:var(--ok);font-weight:600}
   <div><h2>Tipo de tarjeta</h2><div class="rows" id="tarj"></div></div>
  </section>
 
+ <section id="sRP" class="hide">
+  <div class="hrow"><h2>Rpay (no se suma a la recaudación)</h2><button class="pdfb" data-sec="sRP">Descargar PDF</button></div>
+  <p class="note">Pagos exitosos de equipos Rpay. Se muestran aparte porque ya quedan registrados en otros equipos y por eso no se suman en el resumen.</p>
+  <div class="kp" id="kRP"></div>
+  <div id="rpMesW"><h3 style="margin-top:20px">Por mes</h3><div class="scroll"><table id="tRPm" class="stack"></table></div></div>
+  <div class="two" style="margin-top:20px">
+   <div><h3>Por día</h3><div class="scroll" style="max-height:480px;overflow-y:auto"><table id="tRPd" class="stack"></table></div></div>
+   <div><h3>Por dispositivo</h3><div class="scroll"><table id="tRPv"></table></div><h3 style="margin-top:16px">Medio y tipo de tarjeta</h3><div class="rows" id="rpT"></div></div>
+  </div>
+ </section>
  <section id="sSuc" class="hide">
   <h2>Por sucursal</h2>
   <div class="scroll"><table id="tSuc"></table></div>
@@ -653,6 +663,19 @@ function render(){
  last={P,tot,K,dias,H,dev,med,tj,sucs,PD,Dl,Du,A,DX};
  last.ps=psr;
  last.tx=renderTX(de,ha,fs,fd);
+ {const sec=$('sRP');if(!X.length){sec.classList.add('hide');last.rp=null}else{sec.classList.remove('hide');
+  const MN=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'],xm=sum(X,p=>p.monto),dd=new Set(X.map(p=>ymd(p.f))).size;
+  $('kRP').innerHTML=kpG([['Pagos Rpay · '+num(X.length),clp(xm),'big'],['Ticket promedio',clp(X.length?xm/X.length:0),''],['Promedio diario',clp(dd?xm/dd:0),''],['Días con pagos',num(dd),''],['% respecto de la recaudación',pct(xm,tot),'']]);
+  const Mg=[...grp(X,p=>ymd(p.f).slice(0,7)).entries()].filter(e=>e[0]).sort().map(([k,a])=>({l:MN[+k.slice(5)-1]+'-'+k.slice(0,4),n:a.length,m:sum(a,p=>p.monto)}));
+  $('rpMesW').classList.toggle('hide',Mg.length<2);
+  const tr3=(l,n,m,b)=>'<tr'+(b?' class="tot"':'')+'><td>'+l+'</td><td class="n">'+num(n)+'</td><td class="n">'+clp(m)+'</td></tr>',th3='<thead><tr><th>LBL</th><th class="n">Pagos</th><th class="n">Monto</th></tr></thead><tbody>';
+  $('tRPm').innerHTML=th3.replace('LBL','Mes')+Mg.map(r=>tr3(r.l,r.n,r.m)).join('')+tr3('TOTAL',X.length,xm,1)+'</tbody>';
+  const Dg=[...grp(X,p=>ymd(p.f)).entries()].filter(e=>e[0]).sort().map(([k,a])=>({d:k,n:a.length,m:sum(a,p=>p.monto)}));
+  $('tRPd').innerHTML=th3.replace('LBL','Día')+Dg.map(r=>tr3(dIdx(r.d),r.n,r.m)).join('')+tr3('TOTAL',X.length,xm,1)+'</tbody>';
+  const Vg=[...grp(X,p=>p.dev).entries()].map(([k,a])=>({k,n:a.length,m:sum(a,p=>p.monto)})).sort((a,b)=>b.m-a.m);
+  $('tRPv').innerHTML=th3.replace('LBL','Dispositivo')+Vg.map(r=>tr3(esc(r.k),r.n,r.m)).join('')+tr3('TOTAL',X.length,xm,1)+'</tbody>';
+  bars('rpT',[...grp(X,p=>p.tarj||p.medio||'(sin dato)').entries()].map(([k,a])=>({k,v:sum(a,p=>p.monto),n:a.length})).sort((a,b)=>b.v-a.v),i=>clp(i.v)+' · '+num(i.n));
+  last.rp={K:[['Pagos Rpay',X.length],['Monto',xm]],Mg,Dg,Vg,X};}}
  last.kl=renderKL(de,ha,fs,inF);
  last.bo=renderBO(de,ha,fs,inF);
  $('alertas').innerHTML=A.map(a=>{const n=(a.rows||a.des||[]).length;if(!n)return'<div class="al okm"><h3>'+esc(a.t)+': sin casos</h3></div>';
@@ -976,6 +999,8 @@ function toXlsx(){
  if(PATU.length){const fp=p=>p.length===6?p.slice(0,2)+'-'+p.slice(2,4)+'-'+p.slice(4):p;const G=[...grp(PATU,u=>u.pat).entries()].map(([k,a])=>[fp(k),a.length,sum(a,u=>u.m),[...new Set(a.map(u=>u.tipo))].join(', ')]).sort((x,y)=>y[1]-x[1]);
   add('Descuentos por patente',[['Patente','Usos','$ Descontado','Tipos'],...G]);
   add('Descuentos por patente detalle',[['Patente','Fecha','Tipo','Cupón / código','$ Descuento','Transacción','Origen'],...PATU.slice().sort((a,b)=>a.pat.localeCompare(b.pat)||a.f-b.f).map(u=>[fp(u.pat),dmyh(u.f),u.tipo,u.cup,u.m,u.tx,u.src])]);}
+ if(L.rp){const Q=L.rp;add('Rpay',[['Pagos Rpay (no se suman a la recaudación)'],...Q.K,[],['Mes','Pagos','Monto'],...Q.Mg.map(r=>[r.l,r.n,r.m]),[],['Día','Pagos','Monto'],...Q.Dg.map(r=>[dIdx(r.d),r.n,r.m]),[],['Dispositivo','Pagos','Monto'],...Q.Vg.map(r=>[r.k,r.n,r.m])]);
+  add('Rpay detalle',[['ID','Fecha','Sucursal','Dispositivo','Monto','Medio','Tipo tarjeta','Servicio'],...Q.X.map(p=>[p.id,dmyh(p.f),p.suc,p.dev,p.monto,p.medio,p.tarj,p.serv])]);}
  if(L.kl){const Q=L.kl,kr=x=>[dmyh(x.f),x.nom,x.dir,x.term,x.monto,x.auth,x.marca,x.nro,x.est,x.resp];
   add('Klap resumen',[['Indicador','Valor'],...Q.K.map(k=>[k[0],k[1]]),[],['Sucursal Klap','Dirección','Aprobadas','$ Aprobado','Sucursal ParkingApp','$ ParkingApp tarjeta','Diferencia','Sin ParkingApp','Sin Klap'],...Q.bs.map(b=>[b.nom,b.dir,b.n,b.m,b.ps,b.ps?b.pm:'',b.ps?b.m-b.pm:'',b.ps?b.s1:'',b.ps?b.s2:''])]);
   add('Klap por día',[['Día','Aprobadas','$ Aprobado','$ Klap cruzable','$ ParkingApp tarjeta','Diferencia'],...Q.bd.map(r=>[dIdx(r.d),r.n,r.m,r.am,r.pm,r.am-r.pm])]);
@@ -1064,7 +1089,7 @@ function pdfCollect(root){
  walk(root);return out;
 }
 async function secPDF(key){
- const map={pagos:[...document.querySelectorAll('section.pa'),$('sSuc')],sPS:[$('sPS')],sKL:[$('sKL')],sBO:[$('sBO')],sTX:[$('sTX')],sDesc:[$('sDesc')]};
+ const map={pagos:[...document.querySelectorAll('section.pa'),$('sSuc')],sPS:[$('sPS')],sKL:[$('sKL')],sBO:[$('sBO')],sTX:[$('sTX')],sDesc:[$('sDesc')],sRP:[$('sRP')]};
  const secs=(map[key]||[]).filter(e=>e&&!e.classList.contains('hide'));if(!secs.length)return;
  $('msg').textContent='Generando PDF…';
  try{if(!window.jspdf)await loadJs('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js');if(!window.jspdf.jsPDF.API.autoTable)await loadJs('https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js')}
