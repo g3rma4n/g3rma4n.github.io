@@ -77,6 +77,9 @@ header p{color:#55565a;margin:10px 0 0;max-width:60ch}
   <label>Desde<input id="fDe" type="date"></label>
   <label>Hasta<input id="fHa" type="date"></label>
   <label>Dispositivo<select id="fDev"><option value="">Todos</option></select></label>
+  <label id="lPS" class="hide">Payscan<select id="fPS"><option value="">Todos</option></select></label>
+  <label id="lKL" class="hide">Klap<select id="fKL"><option value="">Todos</option></select></label>
+  <label id="lRP" class="hide">Rpay<select id="fRP"><option value="">Todos</option></select></label>
   <span class="sp"></span>
   <span id="msg">Sin datos cargados.</span>
   <button id="bXls" class="pri hide">Exportar resumen a Excel</button>
@@ -130,6 +133,7 @@ td.neg{color:var(--acc);font-weight:600}td.pos{color:var(--ok);font-weight:600}
  <section id="sKL" class="hide">
   <div class="hrow"><h2 id="klTit">Klap (transacciones aprobadas)</h2><button class="pdfb" data-sec="sKL">Descargar PDF</button></div>
   <p class="note" id="klNote"></p>
+  <div id="klMap" style="display:grid;gap:8px;margin:8px 0 16px"></div>
   <div class="kp" id="kKL"></div>
   <h3 style="margin-top:22px">Por sucursal</h3><div class="scroll"><table id="tKLs" class="stack"></table></div>
   <h3 style="margin-top:22px">Por día</h3><div class="scroll"><table id="tKLd" class="stack"></table></div>
@@ -228,8 +232,8 @@ td.neg{color:var(--acc);font-weight:600}td.pos{color:var(--ok);font-weight:600}
   <p class="note">Pagos exitosos de equipos Rpay. Se muestran aparte porque ya quedan registrados en otros equipos y por eso no se suman en el resumen.</p>
   <div class="kp" id="kRP"></div>
   <div id="rpMesW"><h3 style="margin-top:20px">Por mes</h3><div class="scroll"><table id="tRPm" class="stack"></table></div></div>
-  <div class="two" style="margin-top:20px">
-   <div><h3>Por día</h3><div class="scroll" style="max-height:480px;overflow-y:auto"><table id="tRPd" class="stack"></table></div></div>
+  <div class="two" id="rpTwo" style="margin-top:20px">
+   <div><h3 id="rpDT">Por día</h3><div class="scroll" style="max-height:480px;overflow-y:auto"><table id="tRPd" class="stack"></table></div></div>
    <div><h3>Por dispositivo</h3><div class="scroll"><table id="tRPv"></table></div><h3 style="margin-top:16px">Medio y tipo de tarjeta</h3><div class="rows" id="rpT"></div></div>
   </div>
  </section>
@@ -288,6 +292,8 @@ const tarjN=t=>{t=cl(t).toLowerCase();if(!t)return'';if(/cred/.test(t))return'Cr
 let PATU=[];
 let KL=new Map(), BO=new Map(), KM={psm:new Map(),pm:new Map(),map:new Map(),devs:new Map()}, BM={map:new Map(),pb:new Map(),bp:new Map()};
 let BK=new Map();try{BK=new Map(Object.entries(JSON.parse(localStorage.getItem('cp_bo_kl')||'{}')))}catch(e){}
+let KP=new Map();try{KP=new Map(Object.entries(JSON.parse(localStorage.getItem('cp_kl_pa')||'{}')))}catch(e){}
+const saveKP=()=>{try{localStorage.setItem('cp_kl_pa',JSON.stringify(Object.fromEntries(KP)))}catch(e){}};
 const saveBK=()=>{try{localStorage.setItem('cp_bo_kl',JSON.stringify(Object.fromEntries(BK)))}catch(e){}};
 let BKM={bk:new Map(),kb:new Map()};
 function boKlMatch(){
@@ -452,8 +458,11 @@ function match(){
  {const tok=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(w=>w&&!['clinica','de','la','el','los','las','y'].includes(w)).join(' ');
   const paS=[...new Set([...PAG.values()].map(p=>p.suc))];
   for(const ks of new Set([...KL.values()].map(x=>x.suc))){if(KM.map.has(ks))continue;const t=tok(ks.split(' — ')[0]);if(!t)continue;const c=paS.filter(a=>tok(a.split(',')[0])===t);if(c.length===1)KM.map.set(ks,c[0])}
+  for(const [ks,v] of KP){if(![...KL.values()].some(x=>x.suc===ks))continue;if(v)KM.map.set(ks,v);else KM.map.delete(ks)}
   const card=new Set([...PAG.values()].filter(p=>OK(p)&&!EXCL(p)&&/tarj/i.test(p.medio)).map(p=>p.suc));
-  KM.split=new Set([...KM.map.values()].filter(x=>!card.has(x)));}
+  const rps=new Set([...PAG.values()].filter(p=>OK(p)&&EXCL(p)).map(p=>p.suc));
+  KM.rp=new Set([...KM.map.values()].filter(x=>rps.has(x)));
+  KM.split=new Set([...KM.map.values()].filter(x=>!card.has(x)&&!rps.has(x)));}
  // boletas por folio
  const fi=new Map();for(const p of PAG.values())if(OK(p)&&!EXCL(p)&&p.folio)fi.set(p.folio.replace(/^0+/,''),p);
  const bp=new Map(),pb=new Map(),bc=new Map();
@@ -491,6 +500,22 @@ function fillDev(){
  s.innerHTML='<option value="">Todos</option>'+v.map(x=>'<option>'+esc(x)+'</option>').join('');
  s.value=v.includes(cur)?cur:'';
 }
+const klF=x=>{const v=$('fKL').value;if(!v)return true;if(v.startsWith('s:'))return x.suc===v.slice(2);return x.suc+'|'+x.term===v.slice(2)};
+const psF=x=>{const v=$('fPS').value;if(!v)return true;if(v.startsWith('s:'))return x.suc===v.slice(2);return x.suc+'|'+x.ubic===v.slice(2)};
+const rpF=p=>{const v=$('fRP').value;return !v||p.dev===v};
+function fillKR(){
+ const fs=$('fSuc').value;
+ {const s=$('fKL'),cur=s.value,K=[...KL.values()].filter(x=>!fs||(fs.startsWith('kl:')?x.suc===fs.slice(3):fs.startsWith('ps:')||fs.startsWith('bo:')||KM.map.get(x.suc)===fs||!KM.map.size));
+  const su=[...new Set(K.map(x=>x.suc))].sort(),te=[...new Map(K.map(x=>[x.suc+'|'+x.term,x])).values()].sort((a,b)=>(a.nom+a.term).localeCompare(b.nom+b.term));
+  s.innerHTML='<option value="">Todos</option>'+(su.length>1?'<optgroup label="Sucursal Klap">'+su.map(v=>'<option value="s:'+esc(v)+'">'+esc(v.split(' — ')[0])+'</option>').join('')+'</optgroup>':'')+'<optgroup label="Terminal">'+te.map(x=>'<option value="t:'+esc(x.suc+'|'+x.term)+'">'+esc(x.term+' · '+x.nom)+'</option>').join('')+'</optgroup>';
+  s.value=[...s.options].some(o=>o.value===cur)?cur:'';$('lKL').classList.toggle('hide',!KL.size)}
+ {const s=$('fPS'),cur=s.value,P=[...PS.values()].filter(x=>!fs||(fs.startsWith('ps:')?x.suc===fs.slice(3):fs.startsWith('kl:')||fs.startsWith('bo:')||MT.map.get(x.suc)===fs||!MT.map.size));
+  const su=[...new Set(P.map(x=>x.suc))].sort(),eq=[...new Map(P.map(x=>[x.suc+'|'+x.ubic,x])).values()].sort((a,b)=>(a.suc+a.ubic).localeCompare(b.suc+b.ubic));
+  s.innerHTML='<option value="">Todos</option>'+(su.length>1?'<optgroup label="Sucursal Payscan">'+su.map(v=>'<option value="s:'+esc(v)+'">'+esc(v)+'</option>').join('')+'</optgroup>':'')+'<optgroup label="Equipo">'+eq.map(x=>'<option value="e:'+esc(x.suc+'|'+x.ubic)+'">'+esc((x.ubic||x.pos)+' · '+x.suc)+'</option>').join('')+'</optgroup>';
+  s.value=[...s.options].some(o=>o.value===cur)?cur:'';$('lPS').classList.toggle('hide',!PS.size)}
+ {const s=$('fRP'),cur=s.value,v=[...new Set([...PAG.values()].filter(p=>EXCL(p)&&(!fs||p.suc===fs)).map(p=>p.dev))].sort();
+  s.innerHTML='<option value="">Todos</option>'+v.map(x=>'<option>'+esc(x)+'</option>').join('');s.value=v.includes(cur)?cur:'';$('lRP').classList.toggle('hide',!v.length)}
+}
 function fillFilters(){
  const P=[...PAG.values()].filter(p=>!EXCL(p));
  const sel=(id,vals,first)=>{const s=$(id),cur=s.value;s.innerHTML='<option value="">'+first+'</option>'+[...new Set(vals)].sort().map(v=>'<option>'+esc(v)+'</option>').join('');s.value=cur};
@@ -499,7 +524,7 @@ function fillFilters(){
   const kl=[...new Set([...KL.values()].map(x=>x.suc))].filter(x=>!KM.map.has(x)).sort(),bo=[...new Set([...BO.values()].map(x=>x.suc))].filter(x=>!BM.map.has(x)).sort();
   s.innerHTML='<option value="">Todas</option>'+pa.map(v=>'<option>'+esc(v)+'</option>').join('')+ps.map(v=>'<option value="ps:'+esc(v)+'">'+esc(v)+' (Payscan)</option>').join('')+kl.map(v=>'<option value="kl:'+esc(v)+'">'+esc(v)+' (Klap)</option>').join('')+bo.map(v=>'<option value="bo:'+esc(v)+'">'+esc(v)+' (Boletas)</option>').join('');
   s.value=cur;if(s.value!==cur)s.value=''}
- fillDev();
+ fillDev();fillKR();
  const ds=P.map(p=>p.f).concat([...PS.values()].map(x=>x.f),[...TX.values()].map(t=>t.fs||t.fe),[...DES.values()].flatMap(d=>[d.fc,d.fu]),[...KL.values()].map(x=>x.f),[...BO.values()].map(x=>x.fe)).filter(Boolean).sort((a,b)=>a-b);
  if(ds.length&&!$('fDe').value){$('fDe').value=ymd(ds[0]);$('fHa').value=ymd(ds[ds.length-1])}
  {const MN=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
@@ -524,7 +549,7 @@ function render(){
  if(!has){$('msg').textContent='Sin datos cargados.';return}
  const fs=$('fSuc').value,fd=$('fDev').value,de=$('fDe').value,ha=$('fHa').value;
  const inF=p=>(!fs||p.suc===fs)&&(!de||ymd(p.f)>=de)&&(!ha||ymd(p.f)<=ha);
- const X=[...PAG.values()].filter(p=>EXCL(p)&&OK(p)&&inF(p));
+ const X=[...PAG.values()].filter(p=>EXCL(p)&&OK(p)&&inF(p)&&rpF(p));
  const NOK=[...PAG.values()].filter(p=>!EXCL(p)&&!OK(p)&&inF(p)&&(!fd||p.dev===fd));
  const P=[...PAG.values()].filter(p=>!EXCL(p)&&OK(p)&&inF(p)&&(!fd||p.dev===fd));
  $('msg').textContent=num(P.length)+' pagos en el filtro · '+num(PAG.size)+' cargados'+(DES.size?' · '+num(DES.size)+' tickets de descuento':'')+(NOK.length?' · '+num(NOK.length)+' no exitosos excluidos':'')+(PS.size?' · '+num(PS.size)+' transacciones Payscan':'')+(TX.size?' · '+num(TX.size)+' transacciones (entradas/salidas)':'')+(KL.size?' · '+num(KL.size)+' transacciones Klap':'')+(BO.size?' · '+num(BO.size)+' boletas':'')+(X.length?' · '+num(X.length)+' pagos Rpay excluidos ('+clp(sum(X,p=>p.monto))+', ya contados en otros equipos)':'');
@@ -538,6 +563,9 @@ function render(){
  let efM=sum(EF,p=>p.monto),tjM=sum(TJ,p=>p.monto),klM=sum(KLd,p=>p.monto),efN=EF.length,efC=EFc.length,tjN=TJ.length;
  if(adj){efM-=adj.amM;efN-=adj.AM.length;efC-=adj.AM.length;tjM+=adj.amM;tjN+=adj.AM.length}
  const KSP=KM.split&&KM.split.size&&!fd?[...KL.values()].filter(x=>x.res==='APPROVED'&&KM.split.has(KM.map.get(x.suc))&&(!de||ymd(x.f)>=de)&&(!ha||ymd(x.f)<=ha)&&(!fs||KM.map.get(x.suc)===fs)):[];
+ const KRP=KM.rp&&KM.rp.size&&!fd?[...KL.values()].filter(x=>x.res==='APPROVED'&&KM.rp.has(KM.map.get(x.suc))&&(!de||ymd(x.f)>=de)&&(!ha||ymd(x.f)<=ha)&&(!fs||KM.map.get(x.suc)===fs)):[];
+ const KLA=KL.size&&!fd?[...KL.values()].filter(x=>x.res==='APPROVED'&&klF(x)&&(!de||ymd(x.f)>=de)&&(!ha||ymd(x.f)<=ha)&&(!fs||(fs.startsWith('kl:')?x.suc===fs.slice(3):KM.map.get(x.suc)===fs))):[];
+ const kaM=sum(KLA,x=>x.monto),xM=sum(X,p=>p.monto);
  let klN=KLd.length;
  if(KSP.length){const m=sum(KSP,x=>x.monto);efM-=m;efN-=KSP.length;efC-=KSP.length;klM+=m;klN+=KSP.length}
  const K=[
@@ -545,7 +573,7 @@ function render(){
   ['Efectivo · '+num(efN)+' transacciones, '+num(efC)+' con cobro (sin Totem de Salida ni KLAP'+(adj||KSP.length?'; descontado lo pagado en '+[adj?'Payscan':'',KSP.length?'Klap':''].filter(Boolean).join(' y '):'')+')',clp(efM).replace('$-','-$'),2],
   [(adj?(TJ.length?'Tarjeta (Paybox + Payscan)':'Tarjeta (Payscan)'):'Tarjeta en tótems (Paybox)')+' · '+num(tjN)+' transacciones',clp(tjM),2],
   ['KLAP'+(KSP.length?' (incluye portal Klap)':'')+' · '+num(klN)+' transacciones',clp(klM),2],
-  ['Transacciones Parking App (efectivo + tarjeta + KLAP) · '+clp(efM+tjM+klM),num(efN+tjN+klN),2],...(X.length?[['Rpay · '+num(X.length)+' pagos (informativo: no se suma, ya está contado en otros equipos)',clp(sum(X,p=>p.monto)),5]]:[]),['Pagos registrados',num(P.length)],['Pagos con cobro',num(con.length)],['Ticket promedio',clp(con.length?tot/con.length:0)],
+  ['Transacciones Parking App (efectivo + tarjeta + KLAP) · '+clp(efM+tjM+klM),num(efN+tjN+klN),2],...(KL.size&&!fd?[['Klap · '+num(KLA.length)+' aprobadas'+(KSP.length?' (ya sumado arriba como KLAP)':' (informativo: no se suma)')+(X.length?' · diferencia con Rpay '+clp(kaM-xM).replace('$-','-$'):''),clp(kaM),5]]:[]),...(X.length?[['Rpay · '+num(X.length)+' pagos (informativo: no se suma, ya está contado en otros equipos)',clp(sum(X,p=>p.monto)),5]]:[]),['Pagos registrados',num(P.length)],['Pagos con cobro',num(con.length)],['Ticket promedio',clp(con.length?tot/con.length:0)],
   ['Promedio diario',clp(dias.length?tot/dias.length:0)],['Estadía promedio',num(P.length?sum(P,p=>p.min)/P.length:0)+' min'],
   ['Pagos en $0',num(cero)],['Patentes liberadas',num(lib.length)],['Descuentos otorgados',clp(sum(P,p=>p.desc))],['Redondeo a favor cliente',clp(sum(P,p=>p.red))]];
  $('kpi').innerHTML=K.map(k=>'<div'+(k[2]===1?' class="big"':k[2]===2?' class="mid"':k[2]===3?' class="bad"':k[2]===4?' class="good"':k[2]===5?' class="info"':'')+'><b>'+esc(k[1])+'</b><span>'+esc(k[0])+'</span></div>').join('');
@@ -671,7 +699,12 @@ function render(){
   const tr3=(l,n,m,b)=>'<tr'+(b?' class="tot"':'')+'><td>'+l+'</td><td class="n">'+num(n)+'</td><td class="n">'+clp(m)+'</td></tr>',th3='<thead><tr><th>LBL</th><th class="n">Pagos</th><th class="n">Monto</th></tr></thead><tbody>';
   $('tRPm').innerHTML=th3.replace('LBL','Mes')+Mg.map(r=>tr3(r.l,r.n,r.m)).join('')+tr3('TOTAL',X.length,xm,1)+'</tbody>';
   const Dg=[...grp(X,p=>ymd(p.f)).entries()].filter(e=>e[0]).sort().map(([k,a])=>({d:k,n:a.length,m:sum(a,p=>p.monto)}));
-  $('tRPd').innerHTML=th3.replace('LBL','Día')+Dg.map(r=>tr3(dIdx(r.d),r.n,r.m)).join('')+tr3('TOTAL',X.length,xm,1)+'</tbody>';
+  $('rpTwo').style.gridTemplateColumns=KLA.length?'1fr':'';$('rpDT').textContent=KLA.length?'Por día · Rpay y Klap':'Por día';
+  if(KLA.length){const kg=grp(KLA,x=>ymd(x.f)),ds=[...new Set([...Dg.map(r=>r.d),...kg.keys()])].filter(Boolean).sort(),rg=new Map(Dg.map(r=>[r.d,r]));
+   Dg.length=0;ds.forEach(d=>{const r=rg.get(d)||{d,n:0,m:0},k=kg.get(d)||[];Dg.push({d,n:r.n,m:r.m,kn:k.length,km:sum(k,x=>x.monto)})});
+   const tr6=(l,r,b)=>'<tr'+(b?' class="tot"':'')+'><td>'+l+'</td><td class="n">'+num(r.n)+'</td><td class="n">'+clp(r.m)+'</td><td class="n">'+num(r.kn)+'</td><td class="n">'+clp(r.km)+'</td>'+dcG(r.km-r.m)+'</tr>';
+   $('tRPd').innerHTML='<thead><tr><th>Día</th><th class="n">Pagos Rpay</th><th class="n">$ Rpay</th><th class="n">Aprobadas Klap</th><th class="n">$ Klap</th><th class="n">Diferencia Klap − Rpay</th></tr></thead><tbody>'+Dg.map(r=>tr6(dIdx(r.d),r)).join('')+tr6('TOTAL',{n:X.length,m:xm,kn:KLA.length,km:kaM},1)+'</tbody>';}
+  else $('tRPd').innerHTML=th3.replace('LBL','Día')+Dg.map(r=>tr3(dIdx(r.d),r.n,r.m)).join('')+tr3('TOTAL',X.length,xm,1)+'</tbody>';
   const Vg=[...grp(X,p=>p.dev).entries()].map(([k,a])=>({k,n:a.length,m:sum(a,p=>p.monto)})).sort((a,b)=>b.m-a.m);
   $('tRPv').innerHTML=th3.replace('LBL','Dispositivo')+Vg.map(r=>tr3(esc(r.k),r.n,r.m)).join('')+tr3('TOTAL',X.length,xm,1)+'</tbody>';
   bars('rpT',[...grp(X,p=>p.tarj||p.medio||'(sin dato)').entries()].map(([k,a])=>({k,v:sum(a,p=>p.monto),n:a.length})).sort((a,b)=>b.v-a.v),i=>clp(i.v)+' · '+num(i.n));
@@ -688,7 +721,8 @@ function renderPS(de,ha,fs,inF){
  if(!PS.size){$('sPS').classList.add('hide');return null}
  $('sPS').classList.remove('hide');
  const psIn=x=>{const d=ymd(x.f);if(de&&d<de)return false;if(ha&&d>ha)return false;if(!fs)return true;if(fs.startsWith('ps:'))return x.suc===fs.slice(3);return MT.map.get(x.suc)===fs};
- const S=[...PS.values()].filter(psIn),A=S.filter(x=>x.res==='APPROVED'),NA=S.filter(x=>x.res!=='APPROVED');
+ const AMall=[...PS.values()].filter(x=>psIn(x)&&x.res==='APPROVED'&&MT.map.has(x.suc));
+ const S=[...PS.values()].filter(x=>psIn(x)&&psF(x)),A=S.filter(x=>x.res==='APPROVED'),NA=S.filter(x=>x.res!=='APPROVED');
  if(!S.length&&fs){$('sPS').classList.add('hide');return null}
  const hasPA=MT.map.size>0,mapped=x=>MT.map.has(x.suc),tgt=new Set(MT.map.values());
  const PA=[...PAG.values()].filter(p=>OK(p)&&!EXCL(p)&&tgt.has(p.suc)&&inF(p));
@@ -730,7 +764,7 @@ function renderPS(de,ha,fs,inF){
  const blk=(t,d,n,tb)=>n?'<div class="al"><h3>'+esc(t)+': '+num(n)+'</h3><p>'+esc(d)+'</p><details><summary>Ver detalle</summary><div class="scroll">'+tb+'</div></details></div>':'<div class="al okm"><h3>'+esc(t)+': sin casos</h3></div>';
  $('dPS').innerHTML=(hasPA?blk('Días con efectivo negativo','Payscan aprobó más de lo que registró ParkingApp ese día: revisa pagos con tarjeta que no quedaron en ParkingApp.',neg.length,'<table class="stack"><thead><tr><th>Día</th><th class="n">$ ParkingApp</th><th class="n">$ Payscan</th><th class="n">Diferencia</th></tr></thead><tbody>'+neg.map(b=>'<tr><td>'+dmy(D(b.d.split('-').reverse().join('-')))+'</td><td class="n">'+clp(b.pm)+'</td><td class="n">'+clp(b.m)+'</td>'+ce(b.pm-b.m)+'</tr>').join('')+'</tbody></table>'):'')+
   blk('No aprobadas en Payscan','Rechazadas, canceladas o reversadas. No suman en el total de tarjeta.',NA.length,psT(NA));
- return{A,NA,PA,AM,amM,paM,efM,bs,bd,bu,hasPA,eq:eq.map(eqName),pv};
+ return{A,NA,PA,AM:AMall,amM:sum(AMall,x=>x.monto),AMv:AM,amMv:amM,paM,efM,bs,bd,bu,hasPA,eq:eq.map(eqName),pv};
 }
 
 const dIdx=d=>dmy(D(d.split('-').reverse().join('-')));
@@ -740,18 +774,21 @@ const dcG=v=>'<td class="n'+(v?' neg':'')+'">'+(v>0?'+':'')+clp(v).replace('$-',
 const capG=(a,n)=>a.length>n?'<p class="note">Se muestran '+num(n)+' de '+num(a.length)+'; el Excel trae todas.</p>':'';
 function renderKL(de,ha,fs,inF){
  const sec=$('sKL');if(!KL.size){sec.classList.add('hide');return null}
- const inS=x=>{const d=ymd(x.f);if(de&&d<de)return false;if(ha&&d>ha)return false;if(!fs)return true;if(fs.startsWith('kl:'))return x.suc===fs.slice(3);if(fs.startsWith('bo:'))return x.suc===BK.get(fs.slice(3));return KM.map.get(x.suc)===fs};
- const S=[...KL.values()].filter(inS);if(!S.length&&fs){sec.classList.add('hide');return null}
+ const inS=x=>{const d=ymd(x.f);if(de&&d<de)return false;if(ha&&d>ha)return false;if(!klF(x))return false;if(!fs)return true;if(fs.startsWith('kl:'))return x.suc===fs.slice(3);if(fs.startsWith('bo:'))return x.suc===BK.get(fs.slice(3));return KM.map.get(x.suc)===fs};
+ const S=[...KL.values()].filter(inS);if(!S.length&&fs&&[...KL.values()].every(x=>KM.map.has(x.suc))){sec.classList.add('hide');return null}
  sec.classList.remove('hide');
  const A=S.filter(x=>x.res==='APPROVED'),RJ=S.filter(x=>x.res==='REJECTED'),RV=S.filter(x=>x.res!=='APPROVED'&&x.res!=='REJECTED');
- const SPL=KM.split||new Set(),mapped=x=>KM.map.has(x.suc)&&!SPL.has(KM.map.get(x.suc)),tg=new Set([...KM.map.values()].filter(v=>!SPL.has(v))),hasPA=tg.size>0;
+ {const paL=[...new Set([...PAG.values()].filter(p=>!EXCL(p)).map(p=>p.suc))].sort();
+  $('klMap').innerHTML=[...new Set([...KL.values()].map(x=>x.suc))].sort().map(k=>{const v=KM.map.get(k)||'';return'<label style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px">Klap <b>'+esc(k.split(' — ')[0])+'</b> corresponde a la sucursal ParkingApp: <select data-kl="'+esc(k)+'" style="max-width:100%"><option value="">'+(paL.length?'(sin asociar)':'(carga la planilla de Pagos)')+'</option>'+paL.map(a=>'<option'+(a===v?' selected':'')+'>'+esc(a)+'</option>').join('')+'</select></label>'}).join('');
+  $('klMap').querySelectorAll('select').forEach(el=>el.addEventListener('change',()=>{KP.set(el.dataset.kl,el.value);saveKP();match();boKlMatch();fillFilters();$('msg').textContent='Calculando…';setTimeout(render,20)}));}
+ const SPL=new Set([...(KM.split||[]),...(KM.rp||[])]),mapped=x=>KM.map.has(x.suc)&&!SPL.has(KM.map.get(x.suc)),tg=new Set([...KM.map.values()].filter(v=>!SPL.has(v))),hasPA=tg.size>0;
  const PA=hasPA?[...PAG.values()].filter(p=>OK(p)&&!EXCL(p)&&/tarj/i.test(p.medio)&&tg.has(p.suc)&&KM.devs.get(p.suc)&&KM.devs.get(p.suc).has(p.dev)&&inF(p)):[];
  const AM=A.filter(mapped),sinPA=AM.filter(x=>!KM.psm.has(x.id)),dif=AM.filter(x=>KM.psm.has(x.id)&&KM.psm.get(x.id).monto!==x.monto),sinKL=PA.filter(p=>!KM.pm.has(p.id));
  const aM=sum(A,x=>x.monto),amM=sum(AM,x=>x.monto),paM=sum(PA,p=>p.monto),D0=amM-paM,okN=AM.length-sinPA.length;
  $('klTit').textContent='Klap (transacciones aprobadas)'+(fs?' · '+(fs.startsWith('kl:')?fs.slice(3):fs):'');
- const spN=[...KM.map.entries()].filter(([a,b])=>SPL.has(b));
- $('klNote').textContent=(spN.length?'En '+spN.map(([a,b])=>b).join(', ')+' ParkingApp registra todo como efectivo: lo aprobado en Klap se cuenta como KLAP en el resumen y se descuenta del efectivo. ':'')+(hasPA?'Sucursales cruzadas con ParkingApp: '+[...KM.map.entries()].filter(([a,b])=>!SPL.has(b)).map(([a,b])=>a.split(' — ')[0]+' → '+b).join(' · ')+'. Cada transacción aprobada se une a un pago con tarjeta de ParkingApp por código de autorización y últimos 4 dígitos (si falta, por últimos 4 + monto + hora). Diferencia = Klap − ParkingApp, solo en sucursales cruzadas.':
-  (spN.length?'':(PAG.size?'Ninguna transacción de Klap coincide con los pagos de ParkingApp cargados (otras sucursales o fechas).':'Carga también la planilla de Pagos de ParkingApp de las mismas sucursales y fechas para cuadrar.')));
+ const spN=[...KM.map.entries()].filter(([a,b])=>KM.split&&KM.split.has(b)),rpN=[...new Set([...KM.map.values()].filter(b=>KM.rp&&KM.rp.has(b)))];
+ $('klNote').textContent=(rpN.length?'En '+rpN.join(', ')+' los pagos con tarjeta pasan por Rpay: lo aprobado en Klap se muestra en el resumen y se compara con Rpay, sin sumarse a la recaudación. ':'')+(spN.length?'En '+spN.map(([a,b])=>b).join(', ')+' ParkingApp registra todo como efectivo: lo aprobado en Klap se cuenta como KLAP en el resumen y se descuenta del efectivo. ':'')+(hasPA?'Sucursales cruzadas con ParkingApp: '+[...KM.map.entries()].filter(([a,b])=>!SPL.has(b)).map(([a,b])=>a.split(' — ')[0]+' → '+b).join(' · ')+'. Cada transacción aprobada se une a un pago con tarjeta de ParkingApp por código de autorización y últimos 4 dígitos (si falta, por últimos 4 + monto + hora). Diferencia = Klap − ParkingApp, solo en sucursales cruzadas.':
+  (spN.length||rpN.length?'':(PAG.size?'Ninguna transacción de Klap coincide con los pagos de ParkingApp cargados (otras sucursales o fechas).':'Carga también la planilla de Pagos de ParkingApp de las mismas sucursales y fechas para cuadrar.')));
  const tpo=t=>sum(A.filter(x=>x.tipo===t),x=>x.monto);
  const K=[['Aprobadas · '+num(A.length)+' transacciones',clp(aM),'big'],['Débito',clp(tpo('DEBITO')),'mid'],['Crédito',clp(tpo('CREDITO')),'mid'],['Prepago',clp(tpo('PREPAGO')),'mid'],['Ticket promedio',clp(A.length?aM/A.length:0),'']];
  if(hasPA)K.push(['ParkingApp con tarjeta (sucursales cruzadas) · '+num(PA.length),clp(paM),'mid'],['Diferencia Klap − ParkingApp',(D0>0?'+':'')+clp(D0).replace('$-','-$'),D0?'bad':'good'],['Cuadradas · de '+num(AM.length)+' aprobadas cruzables',num(okN)+' · '+pct(okN,AM.length),okN===AM.length?'good':''],['En Klap y no en ParkingApp',num(sinPA.length)+' · '+clp(sum(sinPA,x=>x.monto)),sinPA.length?'bad':'good'],['En ParkingApp y no en Klap',num(sinKL.length)+' · '+clp(sum(sinKL,p=>p.monto)),sinKL.length?'bad':'good']);
@@ -999,7 +1036,7 @@ function toXlsx(){
  if(PATU.length){const fp=p=>p.length===6?p.slice(0,2)+'-'+p.slice(2,4)+'-'+p.slice(4):p;const G=[...grp(PATU,u=>u.pat).entries()].map(([k,a])=>[fp(k),a.length,sum(a,u=>u.m),[...new Set(a.map(u=>u.tipo))].join(', ')]).sort((x,y)=>y[1]-x[1]);
   add('Descuentos por patente',[['Patente','Usos','$ Descontado','Tipos'],...G]);
   add('Descuentos por patente detalle',[['Patente','Fecha','Tipo','Cupón / código','$ Descuento','Transacción','Origen'],...PATU.slice().sort((a,b)=>a.pat.localeCompare(b.pat)||a.f-b.f).map(u=>[fp(u.pat),dmyh(u.f),u.tipo,u.cup,u.m,u.tx,u.src])]);}
- if(L.rp){const Q=L.rp;add('Rpay',[['Pagos Rpay (no se suman a la recaudación)'],...Q.K,[],['Mes','Pagos','Monto'],...Q.Mg.map(r=>[r.l,r.n,r.m]),[],['Día','Pagos','Monto'],...Q.Dg.map(r=>[dIdx(r.d),r.n,r.m]),[],['Dispositivo','Pagos','Monto'],...Q.Vg.map(r=>[r.k,r.n,r.m])]);
+ if(L.rp){const Q=L.rp;add('Rpay',[['Pagos Rpay (no se suman a la recaudación)'],...Q.K,[],['Mes','Pagos','Monto'],...Q.Mg.map(r=>[r.l,r.n,r.m]),[],['Día','Pagos Rpay','$ Rpay','Aprobadas Klap','$ Klap','Diferencia Klap − Rpay'],...Q.Dg.map(r=>[dIdx(r.d),r.n,r.m,r.kn||0,r.km||0,(r.km||0)-r.m]),[],['Dispositivo','Pagos','Monto'],...Q.Vg.map(r=>[r.k,r.n,r.m])]);
   add('Rpay detalle',[['ID','Fecha','Sucursal','Dispositivo','Monto','Medio','Tipo tarjeta','Servicio'],...Q.X.map(p=>[p.id,dmyh(p.f),p.suc,p.dev,p.monto,p.medio,p.tarj,p.serv])]);}
  if(L.kl){const Q=L.kl,kr=x=>[dmyh(x.f),x.nom,x.dir,x.term,x.monto,x.auth,x.marca,x.nro,x.est,x.resp];
   add('Klap resumen',[['Indicador','Valor'],...Q.K.map(k=>[k[0],k[1]]),[],['Sucursal Klap','Dirección','Aprobadas','$ Aprobado','Sucursal ParkingApp','$ ParkingApp tarjeta','Diferencia','Sin ParkingApp','Sin Klap'],...Q.bs.map(b=>[b.nom,b.dir,b.n,b.m,b.ps,b.ps?b.pm:'',b.ps?b.m-b.pm:'',b.ps?b.s1:'',b.ps?b.s2:''])]);
@@ -1137,9 +1174,9 @@ $('bCopy').addEventListener('click',async()=>{
 });
 $('bClr').addEventListener('click',()=>{BKM={bk:new Map(),kb:new Map()};KL=new Map();BO=new Map();KM={psm:new Map(),pm:new Map(),map:new Map(),devs:new Map()};BM={map:new Map(),bp:new Map(),pb:new Map()};PATU=[];$('qPat').value='';PAG=new Map();DES=new Map();PS=new Map();TX=new Map();MT={psm:new Map(),pm:new Map(),map:new Map(),devs:new Map()};FILES=[];['fDe','fHa'].forEach(i=>$(i).value='');fillFilters();render()});
 const later=f=>{$('msg').textContent='Calculando…';setTimeout(f,20)};
-$('fSuc').addEventListener('change',()=>{fillDev();later(render)});
+$('fSuc').addEventListener('change',()=>{fillDev();fillKR();later(render)});
 $('qPat').addEventListener('input',renderPat);
-['fDev'].forEach(i=>$(i).addEventListener('change',()=>later(render)));
+['fDev','fPS','fKL','fRP'].forEach(i=>$(i).addEventListener('change',()=>later(render)));
 ['fDe','fHa'].forEach(i=>$(i).addEventListener('change',()=>{$('fMes').value='';later(render)}));
 $('fMes').addEventListener('change',()=>{const v=$('fMes').value,R0=window._RANGE;
  if(v){const y=+v.slice(0,4),m=+v.slice(5);const last=new Date(y,m,0).getDate();$('fDe').value=v+'-01';$('fHa').value=v+'-'+String(last).padStart(2,'0')}
